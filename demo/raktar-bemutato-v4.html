@@ -28,20 +28,279 @@
 .draft-compare{display:grid;grid-template-columns:1fr 1fr;gap:24px}.draft-compare>section{min-width:0;padding-top:12px}.draft-compare-values{margin:0 0 20px}.draft-compare-values dt{font-weight:600;font-size:.9rem;margin-top:12px}.draft-compare-values dd{margin:3px 0;font-size:.9rem;overflow-wrap:anywhere}#draft-conflict>h2{margin-top:0}#draft-conflict .button{width:100%}@media(max-width:640px){.draft-compare{grid-template-columns:1fr}.draft-compare>section+section{border-top:1px solid #decb93;padding-top:20px}}
 
 </style>
+  <style>
+/* Shared tablet chrome. The worker's active task keeps the main surface. */
+:root {
+  --page: #f6f7f3;
+  --ink: #202d26;
+  --green: #21553e;
+  --line: #cdd7cc;
+  --mast: #173e30;
+  --content: 1144px;
+  --gutter: clamp(1rem, 3vw, 2.25rem);
+}
+body { min-height: 100vh; display: flex; flex-direction: column; }
+main { width: 100%; max-width: var(--content); padding: clamp(1.5rem, 3.6vw, 3rem) var(--gutter); flex: 1; }
+.site-header { display: block; padding: 0; background: var(--mast); color: white; }
+.masthead-inner {
+  max-width: var(--content); margin: auto; padding: .7rem var(--gutter);
+  min-height: 72px; display: flex; align-items: center; gap: .85rem;
+}
+.wordmark { display: inline-flex; align-items: center; gap: .65rem; color: white; font-size: 1.32rem; letter-spacing: -.025em; min-height: 48px; }
+.wordmark svg { flex-shrink: 0; color: #d8e8cc; }
+.wordmark:hover { color: #d8e8cc; }
+.mode-label { color: #e2eadd; border: 1px solid #7f9c8c; border-radius: 4px; padding: .08rem .45rem; font-size: .76rem; font-weight: 600; }
+.session { min-width: 0; margin-left: auto; display: flex; flex-direction: row; align-items: center; gap: 1.25rem; text-align: right; }
+.session-who { display: grid; line-height: 1.3; gap: .13rem; }
+.session-who strong { font-size: .95rem; overflow-wrap: anywhere; }
+.session-who span { font-size: .8rem; color: #d6e5d9; }
+.session-lock { color: #f0f6ef; font-size: .84rem; line-height: 1.25; padding: .4rem .8rem; min-height: 44px; border: 1px solid #728f7f; border-radius: 7px; text-decoration: none; }
+.session-lock:hover { color: white; background: #315945; }
+.site-header :focus-visible { outline-color: #c4ebe5; }
+.navigation { padding: 0 max(var(--gutter), calc((100vw - var(--content)) / 2 + var(--gutter))); gap: .3rem; }
+.navigation button { min-height: 48px; padding: .68rem 1.12rem; font-size: .94rem; }
+.navigation button[aria-current="page"] { background: #f2f6f0; }
+.page-head { margin-bottom: clamp(1rem, 2.4vw, 1.7rem); }
+.page-head h1 { margin-bottom: .35rem; font-size: clamp(1.7rem, 3.3vw, 2.4rem); letter-spacing: -.035em; }
+.page-head .lead { margin: 0; }
+.back { font-weight: 600; margin-bottom: .55rem; }
+.back::before { content: ''; display: inline-block; width: .44rem; height: .44rem; border-bottom: 2px solid; border-left: 2px solid; transform: rotate(45deg); margin: 0 .55rem .1rem .12rem; }
+.page-footer { max-width: var(--content); width: 100%; margin: auto; padding: 1rem var(--gutter) 1.5rem; color: var(--muted); border-top: 1px solid var(--line); }
+.page-footer p { font-size: .8rem; line-height: 1.45; margin: 0; max-width: none; }
+.page-footer .connection-status { border: 0; padding: 0; margin: 0 0 .15rem; font-size: .8rem; gap: .25rem 1rem; }
+.page-footer .connection-status span { flex-basis: auto; }
+.login-layout { max-width: 32rem; margin: clamp(.5rem, 4.5vh, 3.5rem) auto; }
+.login-panel { padding: clamp(1.35rem, 4vw, 2.4rem); margin: 0; }
+.login-panel .page-head { margin-bottom: 1.75rem; }
+.login-panel .page-head h1 { font-size: clamp(1.7rem, 3vw, 2rem); }
+.login-panel .field { margin: 0 0 1.1rem; }
+.login-panel .button { width: 100%; }
+.login-pin { font-size: .87rem; color: var(--muted); margin: -.55rem 0 1.5rem; }
+.login-pin strong { color: var(--ink); letter-spacing: .09em; font-variant-numeric: tabular-nums; }
+.login-guide { margin: .65rem 0 0; padding: .5rem .25rem; border: 0; background: transparent; }
+.login-guide summary { min-height: 48px; padding-block: .65rem; color: var(--green); }
+.login-guide ol { padding-left: 1.4rem; }
+.login-guide li { padding-left: .3rem; }
+.login-guide p { margin: .15rem 0 .85rem; }
+.login-tip, .login-guide li p { color: var(--muted); }
+.product-search .category-filter { border: 0; background: transparent; padding: 0; margin: -.25rem 0 .7rem; }
+.category-filter summary { color: var(--green); font-size: .88rem; padding-block: .65rem; }
+.category-filter .field { max-width: 24rem; }
+.line-summary:empty { display: none; }
+#move-form .line-item:first-of-type { margin-top: 1rem; }
+#move-form .line-item { padding-block: 1rem; }
+#move-form .actions + .actions { padding-top: 1rem; border-top: 1px solid var(--line); }
+.field select, .field input { max-width: 100%; }
+@media (max-width: 640px) {
+  .masthead-inner { flex-wrap: wrap; gap: .25rem .7rem; min-height: 60px; }
+  .wordmark { font-size: 1.2rem; }
+  .wordmark svg { width: 28px; height: 28px; }
+  .mode-label { margin-left: auto; }
+  .session { width: 100%; justify-content: space-between; text-align: left; border-top: 1px solid #41634f; padding-top: .4rem; gap: .6rem; }
+  .session-who { align-items: start; }
+  .session-lock { flex: none; }
+  .navigation { justify-content: space-between; padding-inline: .5rem; gap: 0; }
+  .navigation button { padding-inline: .5rem; font-size: .86rem; }
+  .page-footer { padding: 1rem var(--gutter); }
+}
+
+</style>
+  <style>
+/* Role-specific home screen. Active work stays above the record lists. */
+.warehouse-dashboard { --dash-rule: #d1dccf; min-width: 0; }
+.dash-heading {
+  display: flex; align-items: baseline; justify-content: space-between;
+  flex-wrap: wrap; gap: .25rem 1rem; margin-bottom: clamp(1rem, 2.2vw, 1.55rem);
+}
+.dash-heading h1 { margin: 0; font-size: clamp(1.75rem, 3.4vw, 2.55rem); letter-spacing: -.035em; }
+.dash-heading > span { color: var(--muted); font-size: .88rem; }
+.dash-start {
+  display: grid; grid-template-columns: minmax(0, 1.16fr) minmax(0, 1fr);
+  overflow: hidden; background: white; border: 1px solid var(--dash-rule); border-radius: 14px;
+}
+.dash-focus, .dash-actions { min-width: 0; padding: clamp(1.15rem, 2.6vw, 1.85rem); }
+.dash-focus { background: #e7efe5; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; }
+.dash-focus:only-child { grid-column: 1 / -1; }
+.dash-focus h2 { margin: 0; color: #183e2e; font-weight: 700; font-size: clamp(1.25rem, 2.5vw, 1.65rem); letter-spacing: -.025em; }
+.dash-focus p { margin: .42rem 0 1.12rem; color: #3f5846; font-size: .94rem; }
+.warehouse-dashboard .dash-focus-action {
+  min-height: 48px; gap: .8rem; padding: .65rem 1rem; border: 0; background: var(--green); color: white;
+}
+.warehouse-dashboard .dash-focus-action:hover { background: #153e2d; }
+.dash-actions { display: flex; flex-direction: column; justify-content: center; }
+.dash-actions h2 { margin: 0 0 .65rem; font-size: 1.1rem; letter-spacing: -.015em; }
+.dash-action-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .3rem .7rem; }
+.dash-action-grid button {
+  display: flex; align-items: center; gap: .65rem; min-height: 46px; min-width: 0;
+  padding: .45rem .55rem; text-align: left; color: var(--green); background: transparent;
+  border: 1px solid transparent; border-radius: 7px; font-size: .94rem; font-weight: 650; line-height: 1.3;
+}
+.dash-action-grid svg, .dash-focus-action svg { flex-shrink: 0; }
+.dash-action-grid button:hover { background: #eef4ec; border-color: var(--dash-rule); }
+.dash-queue { margin-top: clamp(1.55rem, 3.4vw, 2.3rem); }
+.dash-queue-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem 1rem; flex-wrap: wrap; margin-bottom: .7rem; }
+.dash-queue-head h2 { display: flex; align-items: baseline; gap: .55rem; margin: 0; font-size: 1.35rem; letter-spacing: -.025em; }
+.dash-queue-title { display: flex; align-items: center; flex-wrap: wrap; gap: .35rem .65rem; }
+.dash-late { color: #922c25; font-size: .88rem; font-weight: 650; }
+.dash-queue-head h2 span, .dash-fold summary span {
+  font-variant-numeric: tabular-nums; color: #46604e; font-size: .9rem; font-weight: 600;
+  background: #e7ede5; border-radius: 4px; padding: .08rem .42rem;
+}
+.warehouse-dashboard .transfer-filters { gap: .22rem; margin: 0; }
+.warehouse-dashboard .button.filter { min-height: 44px; padding: .32rem .65rem; background: transparent; border-color: transparent; border-radius: 6px; font-size: .86rem; }
+.warehouse-dashboard .button.filter[aria-pressed=true] { background: #deeadf; border-color: #a6bca8; color: #184c31; }
+.warehouse-dashboard .button.filter:hover { background: #e7eee6; }
+.warehouse-dashboard .transfer-group { border-color: var(--dash-rule); border-radius: 12px; margin-bottom: .85rem; }
+.warehouse-dashboard .transfer-group > header { padding: .53rem 1rem; background: #edf2eb; }
+.warehouse-dashboard .transfer-group > header h3 { font-size: 1rem; }
+.warehouse-dashboard .transfer-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .75rem 1rem;
+  padding: .85rem 1rem 1rem; border-color: var(--dash-rule);
+}
+.warehouse-dashboard .transfer-content { min-width: 0; overflow-wrap: anywhere; }
+.warehouse-dashboard .transfer-content > h3 { margin: 0 0 .13rem; color: var(--muted); font-size: .8rem; font-variant-numeric: tabular-nums; }
+.warehouse-dashboard .transfer-route { margin: 0; font-size: 1.06rem; color: var(--ink); }
+.warehouse-dashboard .transfer-items { margin: .14rem 0 .35rem; color: #46574a; font-size: .91rem; }
+.warehouse-dashboard .transfer-time { gap: .2rem .75rem; line-height: 1.45; font-size: .82rem; }
+.warehouse-dashboard .transfer-time > span:has(time) { flex-basis: auto; }
+.warehouse-dashboard .next-step { margin: .42rem 0 0; color: #384d40; font-size: .9rem; }
+.warehouse-dashboard .transfer-row > .button, .dash-other-list .button { min-height: 46px; padding: .45rem .85rem; font-size: .9rem; }
+.dash-empty { padding: .7rem 0; color: var(--muted); }
+.dash-folds { margin-top: 1.3rem; }
+.warehouse-dashboard .dash-fold, .warehouse-dashboard .draft-list {
+  padding: 0; margin: 0; background: transparent; border: 0; border-top: 1px solid var(--dash-rule); border-radius: 0;
+}
+.warehouse-dashboard .dash-fold:last-child { border-bottom: 1px solid var(--dash-rule); }
+.warehouse-dashboard .draft-list { margin-top: 1rem; }
+.warehouse-dashboard .dash-fold > summary, .warehouse-dashboard .draft-list > summary {
+  padding: .72rem .3rem; min-height: 46px; color: var(--green); font-size: .95rem; font-weight: 650;
+}
+.warehouse-dashboard .dash-fold summary span { margin-left: .32rem; font-size: .8rem; }
+.warehouse-dashboard .dash-fold > .record-list, .warehouse-dashboard .draft-list > .record-list { margin: .5rem .3rem; }
+.warehouse-dashboard .dashboard-metrics {
+  grid-template-columns: repeat(4, minmax(0, 1fr)); margin: .25rem 0 .8rem; border-radius: 8px;
+}
+.warehouse-dashboard .metric { padding: .65rem .75rem; gap: .3rem; align-items: center; }
+.warehouse-dashboard .metric > strong { font-size: 1.12rem; }
+.warehouse-dashboard .metric > span { font-size: .82rem; }
+.dash-other-list { padding: 0; list-style: none; margin: .25rem 0 .75rem; }
+.dash-other-list > li { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .4rem .75rem; padding: .6rem .3rem; }
+.dash-other-list > li + li { margin: 0; border-top: 1px solid var(--line); }
+.dash-other-list p { margin: .14rem 0 0; font-size: .9rem; color: var(--muted); }
+@media (max-width: 760px) {
+  .dash-start { grid-template-columns: 1fr; }
+  .dash-focus, .dash-actions { padding: 1rem 1.1rem; }
+  .dash-actions { padding-block: .7rem .75rem; }
+  .dash-actions h2 { margin-bottom: .2rem; font-size: 1rem; }
+  .dash-action-grid { gap: 0 .5rem; }
+  .dash-action-grid button { min-height: 46px; }
+  .warehouse-dashboard .dashboard-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 540px) {
+  .dash-heading { display: block; }
+  .dash-heading > span { display: block; margin-top: .2rem; }
+  .warehouse-dashboard .transfer-row { grid-template-columns: 1fr; gap: .5rem; }
+  .warehouse-dashboard .transfer-row > .button { justify-self: start; width: auto; }
+  .dash-queue-head { align-items: start; }
+  .warehouse-dashboard .transfer-filters { width: 100%; }
+  .warehouse-dashboard .button.filter { flex: 0 1 auto; }
+}
+@media (max-width: 350px) {
+  .dash-action-grid { grid-template-columns: 1fr; }
+}
+
+</style>
+  <style>
+.move-detail {
+  max-width: 58rem;
+  margin-inline: 0 auto;
+}
+.move-status-line { margin: -.3rem 0 1rem; }
+.move-step {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  padding: clamp(1rem, 2.8vw, 1.85rem);
+  margin-bottom: 1.75rem;
+}
+.move-step-label { color: var(--green); font-size: .87rem; font-weight: 650; margin: 0 0 .45rem; }
+.move-step h2 { font-size: clamp(1.25rem, 2.4vw, 1.6rem); margin: 0 0 .65rem; }
+.move-step p { overflow-wrap: anywhere; }
+.move-step > p:last-child { margin-bottom: 0; }
+.move-handoff { display: flex; flex-direction: column; align-items: flex-start; gap: .55rem; margin-top: 1.35rem; }
+.move-handoff p { color: var(--muted); margin: 0; font-size: .87rem; }
+.move-differences {
+  list-style: none;
+  margin: -.35rem 0 1rem;
+  padding: 0;
+  max-width: 35rem;
+}
+.move-differences li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  border-bottom: 1px solid var(--line);
+  padding: .55rem 0;
+}
+.move-differences li span { overflow-wrap: anywhere; }
+.move-differences li strong { color: var(--amber); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.move-step form { max-width: 43rem; }
+.move-step .actions { margin-top: 1.1rem; }
+.move-open-shift .panel { border: 0; border-radius: 0; padding: 0; margin: 1.2rem 0 0; }
+.move-open-shift .panel > h2 { display: none; }
+.move-quantity {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(8rem, 11rem);
+  gap: .5rem 1.6rem;
+  align-items: center;
+  border-top: 1px solid var(--line);
+  padding-block: 1rem;
+}
+.move-quantity label { display: grid; gap: .18rem; }
+.move-quantity label > span, .move-quantity-input > span { color: var(--muted); font-size: .9rem; }
+.move-quantity .move-unit-label { font-weight: 600; color: var(--ink); }
+.move-quantity-input { display: flex; align-items: baseline; gap: .5rem; }
+.move-quantity-input input { width: 100%; min-width: 0; min-height: 48px; font-variant-numeric: tabular-nums; }
+#move-receive-form .button { margin-top: .55rem; }
+.move-lines { margin: 1.5rem 0; }
+.move-lines caption { font-size: 1.08rem; color: var(--ink); }
+.move-lines td, .move-lines tbody th { background: white; }
+.move-lines td small { display: block; color: var(--muted); }
+.move-lines .has-difference { color: var(--amber); font-weight: 700; }
+.move-lines td:not(:first-child) { font-variant-numeric: tabular-nums; }
+.move-times { border-top: 1px solid var(--line); }
+.move-times .detail-time { border: 0; background: transparent; padding: .4rem 0 0; border-radius: 0; }
+.move-times .detail-time > span:empty { display: none; }
+@media (max-width: 540px) {
+  .move-quantity { grid-template-columns: minmax(0, 1fr); }
+  .move-quantity-input { max-width: 11rem; }
+  .move-lines th, .move-lines td { padding: .55rem .4rem; font-size: .88rem; overflow-wrap: anywhere; }
+  .move-lines table { min-width: 0; }
+  .move-lines tbody th { width: auto; }
+  .move-step .button { max-width: 100%; }
+}
+
+</style>
 </head>
 <body data-demo-build="foundations-v6">
   <a class="skip-link" href="#app">Ugrás a feladathoz</a>
-  <div class="demo-bar"><p><strong>Tesztüzem</strong><span>A PDF-ből származó termékekhez próbakészlet tartozik. A valódi r_keeper / StoreHouse adatai nem változnak.</span><span id="demo-clock-notice" hidden></span></p></div>
   <header class="site-header">
-    <button type="button" class="wordmark" data-view="home">Raktár<span>A napi munka, egy helyen</span></button>
-    <div class="session"><strong id="actor-name">Raktárfelelős</strong><span id="actor-place">Raktári feladatok</span>
-      <button type="button" id="lock-session" class="session-lock" data-action="lock" hidden>Másik dolgozó belépése / zárolás</button>
+    <div class="masthead-inner">
+      <button type="button" class="wordmark" data-view="home" aria-label="Tordasi Raktár – kezdőlap">
+        <svg viewBox="0 0 40 40" width="37" height="37" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="m4 14 16-9 16 9v20H4zM4 14h32M10 34V20h20v14M10 26h20M20 20v6M16 26v8M24 26v8"/></svg>
+        Tordasi Raktár
+      </button>
+      <span class="mode-label">Tesztüzem</span>
+      <div class="session" hidden><div class="session-who"><strong id="actor-name"></strong><span id="actor-place"></span></div>
+        <button type="button" id="lock-session" class="session-lock" data-action="lock" title="A tablet zárolása és másik dolgozó belépése">Dolgozóváltás</button>
+      </div>
     </div>
   </header>
-  <nav id="nav" class="navigation" aria-label="Fő menü"><button type="button" data-view="home" aria-current="page">Áttekintés</button><button type="button" data-view="stock">Készlet</button><button type="button" data-view="history">Eddigi műveletek</button><button type="button" data-view="help">Segítség</button></nav>
-  <main><div id="connection-status" class="connection-status" hidden></div><div id="pending-command" class="notice warning" role="status" hidden></div><section id="draft-conflict" class="notice warning" hidden></section><div id="draft-status" class="draft-status" role="status" hidden></div><div id="feedback" class="feedback" role="status" aria-live="polite" aria-atomic="true"></div><div id="app" tabindex="-1"><h1>A felület betöltése</h1></div></main>
+  <nav id="nav" class="navigation" aria-label="Főmenü" hidden><button type="button" data-view="home" aria-current="page">Teendők</button><button type="button" data-view="stock">Készlet</button><button type="button" data-view="history">Előzmények</button><button type="button" data-view="help">Segítség</button></nav>
+  <main><div id="demo-clock-notice" class="notice warning" hidden></div><div id="connection-warning" class="notice danger" role="status" hidden></div><div id="pending-command" class="notice warning" role="status" hidden></div><section id="draft-conflict" class="notice warning" hidden></section><div id="draft-status" class="draft-status" role="status" hidden></div><div id="feedback" class="feedback" role="status" aria-live="polite" aria-atomic="true"></div><div id="app" tabindex="-1"><h1>A felület betöltése</h1></div></main>
   <noscript>A kattintható felülethez JavaScript szükséges.</noscript>
-  <footer class="page-footer">A tesztadatok tárolásának állapota betöltés után jelenik meg.</footer>
+  <footer class="page-footer"><div id="connection-status" class="connection-status" hidden></div><p id="storage-note">Próbakészlet · Az éles kassza és raktár adatai külön maradnak.</p></footer>
 <script>
 (function(){"use strict";
 const __modules = Object.create(null), __cache = Object.create(null);
@@ -80,7 +339,8 @@ const lineCounts = { receipt: 1, issue: 1, return: 1 };
 const formTitles = { receipt: 'Áru átvétele a beszállítótól', issue: 'Áru kiadása', return: 'Visszahozott áru átvétele' };
 
 function esc(value) { return String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
-function fmt(n) { return new Intl.NumberFormat('hu-HU', { maximumFractionDigits: 3 }).format(n); }
+const quantityFormat = new Intl.NumberFormat('hu-HU', { maximumFractionDigits: 6 });
+function fmt(n) { return quantityFormat.format(n); }
 function product(id) { return state.products.find(p => p.id === id); }
 function unitLabel(unit) { return ({db:'darab',kg:'kg',l:'liter',dl:'dl'})[unit] || unit; }
 function amount(id, n) { return `${fmt(n)} ${unitLabel(product(id)?.baseUnit || '')}`; }
@@ -97,11 +357,16 @@ function field(label,name,value='',attrs='') { return `<div class="field"><label
 function select(label,name,items,current,attrs='') { return `<div class="field"><label for="f-${esc(name)}">${esc(label)}</label><select id="f-${esc(name)}" name="${esc(name)}" ${attrs}>${items.map(i => Array.isArray(i) ? option(i[0],i[1],current) : option(i,i,current)).join('')}</select></div>`; }
 function check(name,text,required=true,isChecked=false) { return `<label class="check"><input type="checkbox" name="${esc(name)}"${required?' required':''}${isChecked?' checked':''}>${esc(text)}</label>`; }
 function reason(form,label='Mit ellenőriztél, és mi indokolja a javítást?') { return `<div class="field"><label for="reason">${esc(label)}</label><textarea id="reason" name="reason" required maxlength="240">${esc(val(form,'reason'))}</textarea></div>`; }
-function heading(title,lead='') { return `${view !== 'home' ? '<button type="button" class="back" data-view="home">Vissza az áttekintéshez</button>':''}<header class="page-head"><h1 id="screen-title" tabindex="-1">${esc(title)}</h1>${lead?`<p class="lead">${esc(lead)}</p>`:''}</header>`; }
+function heading(title,lead='') { return `${session.authenticated && view !== 'home' ? '<button type="button" class="back" data-view="home">Vissza a teendőkhöz</button>':''}<header class="page-head"><h1 id="screen-title" tabindex="-1">${esc(title)}</h1>${lead?`<p class="lead">${esc(lead)}</p>`:''}</header>`; }
 function empty(title,detail) { return `<div class="empty"><strong>${esc(title)}</strong><p>${esc(detail)}</p></div>`; }
 function stateLabel(status) { return ({pending:'Visszaigazolásra vár',discrepancy:'Eltérés tisztázásra vár',done:'Lezárva',cancelled:'Visszavonva',counting:'Számolás folyamatban'})[status] || status; }
 function changeList(changes) { return changes.length ? `<ul class="history-changes">${changes.map(c=>`<li>${esc(c.location)} · ${esc(product(c.productId)?.name || c.productId)}: <strong>${amount(c.productId,c.before)} → ${amount(c.productId,c.after)}</strong></li>`).join('')}</ul>` : ''; }
-function notify(message,error=false,changes=[]) { feedback.innerHTML=`<p>${esc(message)}</p>${changeList(changes)}`; feedback.classList.toggle('error',error); feedback.setAttribute('role',error?'alert':'status'); }
+function notify(message,error=false,changes=[]) {
+  const details=changes.length?`<details><summary>Készletváltozás részletei</summary>${changeList(changes)}</details>`:'';
+  feedback.innerHTML=`<p>${esc(message)}</p>${details}`;
+  feedback.classList.toggle('error',error);
+  feedback.setAttribute('role',error?'alert':'status');
+}
 function guard(role) { return actor.role===role ? '' : `<div class="notice"><p>Ezt a feladatot a ${role==='manager'?'raktárfelelős':'kijelölt helyi átvevő'} végzi.</p>${role==='manager'?button('Raktárfelelős belépése','data-open-manager','secondary'):button('Helyi átvevő belépése',`data-open-tablet="${esc(actor.location)}"`,'secondary')}</div>`; }
 function confirmationLocation(m) { return m.kind==='return' || (m.from==='Konyha' && WAREHOUSES.includes(m.to)) ? m.from : m.to; }
 function visibleMove(m) { return actor.role==='manager' || m.from===actor.location || m.to===actor.location; }
@@ -124,33 +389,74 @@ function transferTimeContent(m,detail=false) {
   if(m.receivedAt&&new Date(m.receivedAt)>=new Date(m.dueAt))out+=`<span>Az igazolás a 30 perces határidő után érkezett.</span>`;
   return out;
 }
-function nextStep(m) {
-  if(m.status==='discrepancy')return 'Következő lépés: a raktárfelelős tisztázza a különbözetet az átvevővel.';
-  const place=confirmationLocation(m);
-  const shift=activeShift(place);
-  return `Következő lépés: ${shift?.assigneeName||`${place} kijelölt átvevője`} ${m.kind==='return'?'igazolja a visszaadott mennyiséget':'ellenőrzi és igazolja a mennyiséget'}.`;
+function moveWork(m) {
+  const access=moveReceiptAccess(m);
+  const manager=actor.role==='manager';
+  if(access.counting)return {mine:false, note:`${access.counting.location} területén számolás folyik. Az átadást a számolás leadása után lehet folytatni.`};
+  if(m.status==='discrepancy')return {mine:manager, note:manager?'Te következel raktárfelelősként. Egyeztesd a különbözetet az átvevővel.':'A különbözetet a raktárfelelős tisztázza az átvevővel.'};
+  if(access.needsShift)return {mine:false, note:`${access.place} átvevője műszaknyitás után igazolhat.`};
+  if(access.canConfirm)return {mine:true, note:m.kind==='return'?'Te következel. Ellenőrizd a visszaadott mennyiséget.':'Te következel. Ellenőrizd az átadott mennyiséget.'};
+  const who=access.shift?.assigneeName||`${access.place} kijelölt átvevője`;
+  return {mine:false, note:`${who} igazolására vár.`};
 }
+function nextStep(m) { return moveWork(m).note; }
+
 function transferRow(m) {
-  const timing=transferTiming(m,appNow());
-  const canConfirm=actor.role==='receiver'&&actor.location===confirmationLocation(m)&&m.status==='pending';
-  const action=canConfirm?'Ellenőrzöm és igazolom':m.status==='discrepancy'&&actor.role==='manager'?'Eltérés tisztázása':'Átadás megnyitása';
-  return `<li class="transfer-row${timing.overdue?' is-overdue':''}" data-transfer-id="${m.id}"><div class="transfer-content"><h3>${esc(moveReference(m))} · ${m.kind==='return'?'Visszavét':'Kiadás'}</h3><p class="transfer-route">${esc(m.from)} → ${esc(m.to)}</p><p class="transfer-items">${m.lines.map(l=>`${esc(lineName(l))}: ${fmt(l.quantity)} ${esc(unitLabel(l.unit))}${m.status==='discrepancy'?` (tisztázandó: ${lineAmount(l,l.pending)})`:''}`).join(' · ')}</p><div class="transfer-time" data-transfer-timing="${m.id}">${transferTimeContent(m)}</div><p class="next-step">${esc(nextStep(m))}</p></div>${button(action,`data-move-id="${m.id}"`,canConfirm?'primary':'secondary')}</li>`;
+  const work=moveWork(m);
+  const action=work.mine?(m.status==='discrepancy'?'Eltérés tisztázása':'Ellenőrzöm és igazolom'):'Megnézem';
+  const itemText=m.lines.map(l=>{
+    const p=l.productSnapshot||product(l.productId);
+    return `${esc(p?.name||l.productId)}: ${fmt(l.quantity)} ${esc(unitLabel(l.unit))}${m.status==='discrepancy'&&l.pending?` (eltérés: ${lineAmount(l,l.pending)})`:''}`;
+  }).join(' · ');
+  return `<li class="transfer-row${transferTiming(m,appNow()).overdue?' is-overdue':''}" data-transfer-id="${esc(m.id)}">
+    <div class="transfer-content"><h3>${esc(moveReference(m))} · ${m.kind==='return'?'Visszavét':'Kiadás'}</h3>
+      <p class="transfer-route">${esc(m.from)} → ${esc(m.to)}</p><p class="transfer-items">${itemText}</p>
+      <div class="transfer-time" data-transfer-timing="${esc(m.id)}">${transferTimeContent(m)}</div>
+      <p class="next-step">${esc(work.note)}</p></div>
+    ${button(action,`data-move-id="${esc(m.id)}"`,work.mine?'primary':'secondary')}</li>`;
 }
 function transferGroups() {
   const all=openMoves();
-  const moves=all.filter(m=>transferFilter==='all'||(transferFilter==='overdue'?transferTiming(m,appNow()).overdue:m.status==='discrepancy'));
-  if(!moves.length)return empty(all.length?'Ebben a szűrésben nincs átadás.':'Nincs nyitott átadás.',all.length?'Az összes nyitott ügyhöz válaszd a „Minden nyitott” szűrőt.':actor.role==='manager'?'Indíts kiadást a jobb oldali feladatokból. Az ügy itt marad, amíg az átvételt igazolják és az esetleges eltérést rendezitek.':'Az ide tartozó új átadások itt jelennek meg. Minden szállítmányt külön tudsz majd ellenőrizni.');
+  const moves=all.filter(m=>transferFilter==='all'||(transferFilter==='mine'&&moveWork(m).mine)||(transferFilter==='overdue'&&transferTiming(m,appNow()).overdue)||(transferFilter==='discrepancy'&&m.status==='discrepancy'));
+  if(!moves.length)return `<p class="dash-empty">${all.length?'Nincs a szűrésnek megfelelő átadás.':'Nincs nyitott átadás.'}</p>`;
   const groups=new Map();
   for(const m of moves){const place=confirmationLocation(m);if(!groups.has(place))groups.set(place,[]);groups.get(place).push(m);}
   const sorted=[...groups].map(([place,rows])=>[place,rows.sort((a,b)=>new Date(a.createdAt)-new Date(b.createdAt))]);
   sorted.sort((a,b)=>Number(b[1].some(m=>transferTiming(m,appNow()).overdue))-Number(a[1].some(m=>transferTiming(m,appNow()).overdue))||new Date(a[1][0].createdAt)-new Date(b[1][0].createdAt));
-  return sorted.map(([place,rows])=>`<section class="transfer-group" data-place="${esc(place)}"><header><h3>${esc(place)}</h3><span>${rows.length} nyitott ügy${transferFilter==='all'?'':' a szűrésben'} · legrégebbi elöl</span></header><ul>${rows.map(transferRow).join('')}</ul></section>`).join('');
+  return sorted.map(([place,rows])=>`<section class="transfer-group" data-place="${esc(place)}"><header><h3>${esc(place)}</h3><span>${rows.length} átadás</span></header><ul>${rows.map(transferRow).join('')}</ul></section>`).join('');
 }
-function pendingTasks() {
-  const rows=[];
-  for(const w of state.waste.filter(w=>w.status!=='done'&&(actor.role==='manager'||w.location===actor.location))) rows.push(`<li><strong>Selejtjelentés · ${esc(w.location)}</strong><p>${esc(productLabel(product(w.productId)))} · ${amount(w.productId,w.baseQuantity)} · raktárfelelősi ellenőrzésre vár</p>${button('Megnyitom',`data-waste-id="${w.id}"`,'secondary')}</li>`);
-  for(const c of state.counts.filter(c=>!['done','cancelled'].includes(c.status)&&(actor.role==='manager'||c.location===actor.location))) rows.push(`<li><strong>${c.kind==='shift'?'Műszakzárás':'Leltár'} · ${esc(c.location)}</strong><p>${c.status==='counting'?'A számolást még nem adták le. Itt az árumozgás szünetel.':'A számolás raktárfelelősi ellenőrzésre vár.'}</p>${button('Megnyitom',`data-count-id="${c.id}"`,'secondary')}</li>`);
-  return rows.length?`<ul class="record-list">${rows.join('')}</ul>`:empty('Nincs további folyamatban lévő ügy.','A bejelentett selejt és az elkezdett számolás itt lesz visszanyitható.');
+
+function countWork(c) {
+  const manager=actor.role==='manager';
+  if(c.status==='counting'){
+    if(c.kind!=='shift')return {mine:manager,note:manager?'Folytasd a raktári leltárt.':'A raktárfelelős számol.'};
+    const shift=state.shifts?.find(s=>s.id===c.shiftId);
+    const mine=!manager&&actor.location===c.location&&(!shift||[shift.assigneeId,shift.deputyId].includes(actor.id));
+    return {mine,note:mine?'Add le a megszámolt mennyiségeket.':`${shift?.assigneeName||c.location+' átvevője'} végzi a számolást.`};
+  }
+  if(!manager)return {mine:false,note:'A raktárfelelős ellenőrzésére vár.'};
+  const blockedByMove=openMoves().some(m=>[m.from,m.to].includes(c.location));
+  const blockedByWaste=state.waste.some(w=>w.location===c.location&&w.status==='pending');
+  const blockedByCount=state.counts.slice(0,state.counts.indexOf(c)).some(other=>other.location===c.location&&other.status==='pending');
+  if(blockedByMove)return {mine:false,note:'Az ellenőrzés előtt rendezni kell a hely nyitott átadásait.'};
+  if(blockedByWaste)return {mine:false,note:'Előbb ellenőrizd a hely függő selejtjelentését.'};
+  if(blockedByCount)return {mine:false,note:'Előbb a hely korábbi elszámolását kell lezárni.'};
+  if(state.counts.some(other=>other.location===c.location&&other.status==='counting'))return {mine:false,note:'A helyen folyó számolás leadására vár.'};
+  return {mine:true,note:'Ellenőrizd a leadott mennyiségeket.'};
+}
+function otherWork() {
+  return otherTasks().map(item=>{
+    if(!item.kind){
+      const paused=state.counts.some(c=>c.location===item.location&&c.status==='counting');
+      const mine=actor.role==='manager'&&!paused;
+      return {item,kind:'wasteDetail',attr:'waste',label:'Selejtjelentés',action:'Selejt ellenőrzése',mine,note:paused?'A helyen folyó számolás leadására vár.':mine?'Ellenőrizd a bejelentett selejtet.':'A raktárfelelős ellenőrzi a bejelentést.'};
+    }
+    const counting=item.status==='counting';
+    return {item,kind:'countDetail',attr:'count',label:item.kind==='shift'?'Műszakelszámolás':'Leltár',action:counting?'Számolás folytatása':'Elszámolás ellenőrzése',...countWork(item)};
+  });
+}
+function pendingTasks(tasks) {
+  return `<ul class="dash-other-list">${tasks.map(({item,attr,label,action,mine,note})=>`<li><div><strong>${esc(label)} · ${esc(item.location)}</strong><p>${attr==='waste'?`${esc(product(item.productId)?.name||item.productId)} · ${amount(item.productId,item.baseQuantity)}. `:''}${esc(note)}</p></div>${button(mine?action:'Megnézem',`data-${attr}-id="${esc(item.id)}"`,'secondary')}</li>`).join('')}</ul>`;
 }
 function dashboardValues() {
   const moves=openMoves();
@@ -161,19 +467,85 @@ function draftSummary() {
   if(!saved.length)return '';
   return `<details class="draft-list"><summary>Saját piszkozatok (${saved.length})</summary><p>A piszkozat még nem véglegesített készletművelet.</p><ul class="record-list">${saved.map(([key,d])=>`<li><strong>${esc(({receipt:'Bevételezés',issue:'Kiadás',return:'Visszavét',move:'Átadás igazolása vagy rendezése',count:'Leltár indítása',countDetail:'Számolás',waste:'Selejtjelentés',shifts:'Műszak indítása',shiftDetail:'Műszak átadása'})[d._view]||'Folyamatban lévő bevitel')}</strong>${savedDrafts[key]?.savedAt?`<p class="small muted">Mentve: ${timeTag(savedDrafts[key].savedAt,true)}</p>`:''}${button('Folytatom',`data-draft-key="${esc(key)}"`,'secondary')}</li>`).join('')}</ul></details>`;
 }
+function homeFocus(moves,tasks) {
+  const manager=actor.role==='manager';
+  const ownMoves=moves.filter(m=>moveWork(m).mine).sort((a,b)=>new Date(a.createdAt)-new Date(b.createdAt));
+  const ownOther=tasks.filter(task=>task.mine);
+  const total=ownMoves.length+ownOther.length;
+  const more=total>1?` További saját ügy: ${total-1}.`:'';
+  if(ownMoves.length){
+    const m=ownMoves[0];
+    return {title:m.status==='discrepancy'?'Tisztázd az átadási eltérést':m.kind==='return'?'Igazold a visszaadott árut':'Igazold az átadott árut',
+      detail:`${moveReference(m)} · ${m.from} → ${m.to} · ${m.lines.length} tétel.${more}`,
+      label:m.status==='discrepancy'?'Eltérés tisztázása':'Mennyiség ellenőrzése',kind:'move',id:m.id};
+  }
+  if(ownOther.length){
+    const {item,label,action,kind,note}=ownOther[0];
+    return {title:action,detail:`${item.location} · ${label}. ${note}${more}`,label:'Ügy megnyitása',kind,id:item.id};
+  }
+  const bar=!manager&&!WAREHOUSES.includes(actor.location);
+  const shift=bar&&activeShift();
+  if(bar&&!shift&&state.policy?.requireShift){
+    const local=moves.filter(m=>m.status==='pending'&&confirmationLocation(m)===actor.location);
+    return {title:'Nyisd meg a pult műszakját',detail:local.length?`${local.length} átadás vár igazolásra a műszak megnyitása után.`:'A műszak megnyitásával te leszel a kijelölt átvevő.',label:'Műszak indítása',view:'shifts'};
+  }
+  const waiting=moves.length+tasks.length;
+  const detail=waiting?`${waiting} nyitott ügy van. A következő lépés ${waiting===1?'az ügynél':'az egyes ügyeknél'} látható.`:'Nincs nyitott átadás, selejtjelentés vagy számolás.';
+  if(manager)return {title:'Nincs rád váró ellenőrzés',detail:waiting&&moves.every(m=>m.status==='pending')&&!tasks.length?`${moves.length} átadás vár a helyi átvevők igazolására.`:detail,label:'Áru kiadása',view:'issue'};
+  if(shift){
+    const own=[shift.assigneeId,shift.deputyId].includes(actor.id);
+    return {title:own?'Nincs rád váró igazolás':'Másik dolgozó a kijelölt átvevő',detail:own?detail:`A műszak átvevője: ${shift.assigneeName||shift.assigneeId}.`,label:'Műszak megnyitása',kind:'shiftDetail',id:shift.id};
+  }
+  return {title:'Nincs rád váró igazolás',detail,label:'Készlet megnyitása',view:'stock'};
+}
+function dashboardIcon(name) {
+  const strokes={
+    issue:'M3 8h11M10 4l4 4-4 4M3 15v5h17v-9',
+    receipt:'M3 13v7h18v-7M12 3v11m-5-5 5 5 5-5',
+    return:'M4 9h11a5 5 0 0 1 0 10h-3M9 4 4 9l5 5',
+    shifts:'M4 20v-2a4 4 0 0 1 4-4h3a4 4 0 0 1 4 4v2M9.5 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7M17 5a3 3 0 0 1 0 6m1 4a4 4 0 0 1 3 4',
+    count:'M8 4H5v17h14V4h-3M8 3h8v4H8zM8 12h2m3 0h3m-8 4h2m3 0h3',
+    waste:'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13m-8 4v5m4-5v5',
+    arrow:'M4 12h15m-6-6 6 6-6 6'
+  };
+  return `<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${strokes[name]}"/></svg>`;
+}
 function homeView() {
-  const items=actor.role==='manager' ? [
-    ['receipt','Áru érkezett a beszállítótól','Ellenőrzöm és rögzítem, mit vettünk át, hová kerül.'],
-    ['issue','Árut adok ki','Megadom, honnan, hová és mennyi árut adok át.'],
-    ['return','Visszahozott árut veszek át','Rögzítem a visszakerülő bontatlan és bontott mennyiséget.'],
-    ['count','Raktári leltárt indítok','Kiválasztom a helyet és a megszámolandó termékeket.'],
-    ['shifts','Műszakok és átvevők','Megadom, melyik pult működik és ki felel érte.'],
-  ] : [
-    ...(!WAREHOUSES.includes(actor.location)?[['shifts','Műszak indítása vagy átadása','Saját névvel átveszem a pult folyamatban lévő ügyeit.'],['count','Lezárom a műszakot','Megszámolom a maradékot, és leadom az elszámolást.']]:[]),
-    ['waste','Selejtet jelzek','Feljegyzem, mi tört el, ömlött ki vagy vált használhatatlanná.'],
+  const manager=actor.role==='manager';
+  const bar=!WAREHOUSES.includes(actor.location);
+  const moves=openMoves(),tasks=otherWork();
+  if(moves.length<2)transferFilter='all';
+  const focus=homeFocus(moves,tasks);
+  const shift=bar&&!manager?activeShift():null;
+  const shiftMine=shift&&[shift.assigneeId,shift.deputyId].includes(actor.id);
+  const actions=manager?[['issue','Áru kiadása'],['receipt','Bevételezés'],['return','Visszavét'],['count','Leltár indítása'],['shifts','Műszakok']]:[
+    ...(bar&&focus.kind!=='shiftDetail'?[['shifts','Műszak kezelése']]:[]),
+    ...(bar&&shiftMine&&shift.status==='open'?[['count','Műszakzárás']]:[]),
+    ...(!state.counts.some(c=>c.location===actor.location&&c.status==='counting')&&(!bar||!state.policy?.requireShift||shiftMine)?[['waste','Selejt jelentése']]:[])
   ];
+  const otherActions=actions.filter(([key])=>key!==focus.view);
   const values=dashboardValues();
-  return heading(actor.role==='manager'?'Napi áttekintés':`${actor.location} áttekintése`,actor.role==='manager'?'Lásd, hol várnak visszaigazolásra, és melyik ügyben kell továbblépni.':'A helyedhez tartozó átadások, ellenőrzések és napi feladatok.')+draftSummary()+`<div id="dashboard-metrics" class="dashboard-metrics" aria-label="Nyitott ügyek összesítése">${[['pending','Igazolásra vár','átadás'],['overdue','Ebből késik','30 percen túl'],['discrepancy','Eltérés tisztázandó','raktárfelelősi feladat'],['other','További ügy','selejt vagy számolás']].map(([key,label,hint])=>`<div class="metric ${key==='overdue'&&values[key]?'has-overdue':''}" data-metric="${key}" data-value="${values[key]}"><span>${label}</span><strong>${values[key]}</strong><small>${hint}</small></div>`).join('')}</div><div class="dashboard-layout"><section class="dashboard-work"><div class="section-heading"><h2>Nyitott átadások</h2><span>Helyenként, külön bizonylatokkal</span></div><div class="transfer-filters" role="group" aria-label="Átadások szűrése">${[['all','Minden nyitott'],['overdue','Késő igazolások'],['discrepancy','Eltérések']].map(([key,label])=>button(label,`data-transfer-filter="${key}" aria-pressed="${transferFilter===key}"`,'filter')).join('')}</div><p class="muted small queue-explanation">Minden kiadást külön kell igazolni. A piros jelzés 30 perc után jelenik meg; az áru ettől még nem lesz átvettnek jelölve.</p><div id="transfer-groups">${transferGroups()}</div><section class="other-tasks"><h2>Műszakok elszámolása</h2>${shiftSummary()}</section><section class="other-tasks"><h2>Selejt és számolás</h2>${pendingTasks()}</section></section><aside class="dashboard-actions" aria-label="Napi feladatok"><h2>Új feladat</h2><ul class="task-list">${items.map(([target,title,desc])=>`<li><button type="button" class="task-button" data-view="${target}"><strong>${title}</strong><span>${desc}</span></button></li>`).join('')}</ul><div class="dashboard-guide"><h3>Ki következik?</h3><p>Az átadásoknál látod, melyik helynek kell igazolnia. Ha kevesebb áru érkezett, a raktárfelelős tisztázza a különbözetet.</p><p>A késő ügy marad a listán akkor is, ha közben újabb kiadást indítasz ugyanoda.</p></div></aside></div>`;
+  const shifts=(state.shifts||[]).filter(s=>s.status!=='closed'&&(manager||s.location===actor.location));
+  const date=new Intl.DateTimeFormat('hu-HU',{timeZone:'Europe/Budapest',month:'long',day:'numeric',weekday:'long'}).format(appNow());
+  const focusAttrs=focus.view?`data-view="${focus.view}"`:`data-priority-kind="${focus.kind}" data-priority-id="${esc(focus.id)}"`;
+  const filters=[['all','Mind'],['mine','Rám vár'],['overdue','Késik'],['discrepancy','Eltérés']];
+  const counts=[['pending','Igazolásra vár'],['overdue','30 percen túl'],['discrepancy','Eltérés'],['other','Selejt és számolás']];
+  return `<div class="warehouse-dashboard">
+    <header class="dash-heading"><h1 id="screen-title" tabindex="-1">${esc(manager?'Raktári teendők':actor.location+' teendői')}</h1><span>${esc(date)}</span></header>
+    <div class="dash-start"><section class="dash-focus"><h2>${esc(focus.title)}</h2><p>${esc(focus.detail)}</p>
+      <button type="button" class="button dash-focus-action" ${focusAttrs}>${esc(focus.label)}${dashboardIcon('arrow')}</button></section>
+      ${otherActions.length?`<section class="dash-actions"><h2>Műveletek</h2><div class="dash-action-grid">${otherActions.map(([key,label])=>`<button type="button" data-view="${key}">${dashboardIcon(key)}<span>${esc(label)}</span></button>`).join('')}</div></section>`:''}
+    </div>
+    ${draftSummary()}
+    <section class="dash-queue"${moves.length?'':' hidden'}><header class="dash-queue-head"><div class="dash-queue-title"><h2>Nyitott átadások <span>${moves.length}</span></h2><span class="dash-late" data-late-total${values.overdue?'':' hidden'}>${values.overdue} késik</span></div>
+      ${moves.length>1?`<div class="transfer-filters" role="group" aria-label="Átadások szűrése">${filters.map(([key,label])=>button(label,`data-transfer-filter="${key}" aria-pressed="${transferFilter===key}"`,'filter')).join('')}</div>`:''}</header>
+      <div id="transfer-groups">${transferGroups()}</div></section>
+    <div class="dash-folds">
+      ${tasks.length?`<details class="dash-fold"${!moves.length?' open':''}><summary>Selejt és számolás <span>${tasks.length}</span></summary>${pendingTasks(tasks)}</details>`:''}
+      ${shifts.length?`<details class="dash-fold"><summary>Műszakok és átvevők <span>${shifts.length}</span></summary>${shiftSummary()}</details>`:''}
+      <details class="dash-fold"${moves.length||tasks.length?'':' hidden'}><summary>Ügyek összesítése</summary>
+        <div id="dashboard-metrics" class="dashboard-metrics">${counts.map(([key,label])=>`<div class="metric ${key==='overdue'&&values[key]?'has-overdue':''}" data-metric="${key}" data-value="${values[key]}"><span>${label}</span><strong>${values[key]}</strong></div>`).join('')}</div>
+      </details></div></div>`;
 }
 function moveBacklog(from,to,kind) {
   const place=confirmationLocation({from,to,kind});
@@ -198,7 +570,11 @@ function matchingProducts(search='',category='',selected='') {
 }
 function productSearchControls(key,index,selected,target=`product-${index}`) {
   const categories=[...new Set(state.products.map(p=>p.category).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'hu'));
-  return `<div class="product-search form-grid">${field('Keresés név vagy termékkód alapján',`search-${index}`,val(key,`search-${index}`),`type="search" data-product-search="${esc(target)}" data-product-index="${esc(index)}" autocomplete="off" placeholder="Például Pepsi vagy 521"`)}${select('Termékcsoport',`category-${index}`,[['','Minden csoport'],...categories],val(key,`category-${index}`),`data-product-category="${esc(target)}" data-product-index="${esc(index)}"`)}</div><p class="small muted">A választó legfeljebb 60 találatot mutat. Névvel, kóddal vagy csoporttal szűkítheted.</p>`;
+  const category=val(key,`category-${index}`);
+  return `<div class="product-search">${field('Termék keresése',`search-${index}`,val(key,`search-${index}`),`type="search" data-product-search="${esc(target)}" data-product-index="${esc(index)}" autocomplete="off" placeholder="Név vagy termékkód"`)}
+    <details class="category-filter"${category?' open':''}><summary>Szűrés termékcsoportra</summary>
+    ${select('Termékcsoport',`category-${index}`,[['','Minden csoport'],...categories],category,`data-product-category="${esc(target)}" data-product-index="${esc(index)}"`)}
+    </details></div>`;
 }
 function refreshProductOptions(control) {
   const form=control.closest('form');
@@ -242,8 +618,18 @@ function shiftDetailView() {
   return out;
 }
 function loginView() {
-  const users=session.users;
-  return heading('Ki használja a tabletet?','Válaszd ki a saját nevedet, majd add meg a személyes PIN-kódodat.')+`<section class="panel login-panel"><form id="login-form">${select('Dolgozó','userId',[['','Válassz dolgozót'],...users.map(u=>[u.id,`${u.name} · ${u.role==='manager'?'Raktárfelelős':u.location}`])],loginSuggestion,'required')}${field('Személyes PIN-kód','pin','','type="password" inputmode="numeric" autocomplete="off" minlength="4" maxlength="12" required')}${submit('Belépek')}</form><p class="small muted login-test-note">Tesztfelhasználók. A kipróbáláshoz használható PIN: <strong>${esc(session.testPin||'1234')}</strong>. Ezek nem a kollégák valódi belépési adatai.</p></section>`;
+  const names=session.users.map(user=>[user.id,user.name]);
+  const resuming=resumeAfterLogin?.view==='move';
+  const intro=resuming?'Belépés után ugyanaz az átadás nyílik meg.':'A kiválasztott dolgozó saját feladatai nyílnak meg.';
+  return `<div class="login-layout"><section class="panel login-panel">${heading('Ki használja a tabletet?',intro)}
+    <form id="login-form">${select('Dolgozó neve','userId',[['','Válassz dolgozót'],...names],loginSuggestion,'required')}
+    ${field('Személyes PIN-kód','pin','','type="password" inputmode="numeric" autocomplete="off" minlength="4" maxlength="12" required')}
+    <p class="login-pin">A kipróbáláshoz használható PIN <strong>${esc(session.testPin||'1234')}</strong></p>
+    ${submit(resuming?'Belépés az átadáshoz':'Belépés a teendőkhöz')}</form></section>
+    <details class="login-guide"><summary>Egyedül próbálod ki mindkét szerepet?</summary>
+    <ol><li><strong>Raktárfelelős</strong><p>Megnyitja a pult műszakját, kijelöli az átvevőt, majd kiadja az árut.</p></li>
+    <li><strong>Kijelölt átvevő</strong><p>A saját nevével belép, és beírja, mennyi érkezett meg a pulthoz.</p></li></ol>
+    <p class="login-tip">A kiadás után ugyanazon az eszközön, az átadásból válthatsz dolgozót.</p></details></div>`;
 }
 function countReviewTable(count,actual,onlyDifferences=false) {
   const rows=Object.entries(count.expected).filter(([id,n])=>!onlyDifferences||Math.abs(actual[id]-n)>=1e-6);
@@ -251,11 +637,22 @@ function countReviewTable(count,actual,onlyDifferences=false) {
   return `<div class="table-wrap"><table id="count-review-table"><caption>${onlyDifferences?'Ellenőrzött mennyiségi eltérések':'Leadandó megszámolt mennyiségek'}</caption><thead><tr><th>Termék</th><th>Nyilvántartás a számoláskor</th><th>Megszámolt</th><th>Eltérés</th></tr></thead><tbody>${rows.map(([id,n])=>{const delta=actual[id]-n;const p={...product(id),...(count.productSnapshots?.[id]||{})};return `<tr data-product-id="${esc(id)}"><th scope="row">${esc(productLabel(p))}</th><td>${countAmount(count,id,n)}</td><td>${countAmount(count,id,actual[id])}</td><td>${Math.abs(delta)<1e-6?'Egyezik':`${delta>0?'+':''}${countAmount(count,id,delta)}`}</td></tr>`;}).join('')}</tbody></table></div>`;
 }
 function actionSummary(action) {
-  let text=`<p><strong>Rögzíti:</strong> ${esc(actor.name)} · ${esc(actor.role==='manager'?'Raktárfelelős':actor.location)}</p>`;
+  let text=`<p><strong>Rögzíti:</strong> ${esc(actor.name)}</p>`;
   if(action.from)text+=`<p><strong>Áru útja:</strong> ${esc(action.from)} → ${esc(action.to)}</p>`;
   if(action.supplier)text+=`<p><strong>Beszállító:</strong> ${esc(action.supplier)} · ${esc(action.document)}</p>`;
-  if(action.lines)text+=`<ul class="review-lines">${action.lines.map(l=>`<li><strong>${esc(productLabel(product(l.productId)))}</strong><span>${fmt(l.quantity)} ${esc(unitLabel(l.unit))} = ${amount(l.productId,convertQuantity(product(l.productId),l.quantity,l.unit))}${l.destination?` → ${esc(l.destination)}`:''}</span></li>`).join('')}</ul>`;
-  if(action.received){const m=state.moves.find(x=>x.id===action.id);text+=`<p><strong>Ügy:</strong> ${m?esc(moveReference(m)):esc(action.id)}</p><ul class="review-lines">${action.received.map((n,i)=>`<li>${esc(lineName(m.lines[i]))}: <strong>${amount(m.lines[i].productId,n)}</strong></li>`).join('')}</ul>`;}
+  if(action.lines)text+=`<ul class="review-lines">${action.lines.map(line=>{
+    const item=product(line.productId);
+    const base=line.unit===item.baseUnit?'':` (${amount(item.id,convertQuantity(item,line.quantity,line.unit))})`;
+    return `<li><strong>${esc(item.name)}${item.sourceCode?` · ${esc(item.sourceCode)}`:''}</strong><span>${fmt(line.quantity)} ${esc(unitLabel(line.unit))}${base}${line.destination?` → ${esc(line.destination)}`:''}</span></li>`;
+  }).join('')}</ul>`;
+  if(action.received){
+    const move=state.moves.find(item=>item.id===action.id);
+    text+=`<p>${esc(moveReference(move))} · ${esc(move.from)} → ${esc(move.to)}</p><ul class="review-lines">${action.received.map((n,i)=>{
+      const line=move.lines[i], item=line.productSnapshot||product(line.productId);
+      const remaining=line.baseQuantity-n;
+      return `<li><strong>${esc(item.name)}${item.sourceCode?` · ${esc(item.sourceCode)}`:''}</strong><span>Igazolt mennyiség: ${lineAmount(line,n)}${Math.round(remaining*1e6)>0?` · Tisztázandó: ${lineAmount(line,remaining)}`:''}</span></li>`;
+    }).join('')}</ul>`;
+  }
   if(action.productId)text+=`<p><strong>Termék:</strong> ${esc(productLabel(product(action.productId)))} · ${fmt(action.quantity)} ${esc(unitLabel(action.unit))}</p>`;
   if(action.type==='WASTE_APPROVE'){const w=state.waste.find(x=>x.id===action.id);text+=`<p>${esc(w.location)} · ${esc(productLabel(product(w.productId)))} · ${amount(w.productId,w.baseQuantity)}</p><p>${esc(w.reason)}</p>`;}
   if(action.type==='COUNT_APPROVE'||action.type==='COUNT_SUBMIT') {
@@ -277,8 +674,14 @@ function actionSummary(action) {
   return text;
 }
 function reviewView() {
-  if(!review)return heading('Nincs ellenőrzendő művelet')+button('Vissza az áttekintéshez','data-view="home"');
-  return heading('Ellenőrzés rögzítés előtt','Még nem történt készletmódosítás. Nézd át a helyeket, a termékeket és a mennyiségeket.')+`<section id="review-panel" class="panel">${actionSummary(review.action)}<div class="actions">${button('Ellenőriztem, rögzítem','data-action="confirm-review"')}${button('Vissza a javításhoz','data-action="edit-review"','secondary')}</div></section>`;
+  if(!review)return heading('Nincs ellenőrzendő művelet')+button('Vissza a teendőkhöz','data-view="home"');
+  const steps={
+    MOVE_CREATE:review.action.kind==='return'?['Visszavét ellenőrzése','Visszavét rögzítése']:['Kiadás ellenőrzése','Kiadás rögzítése'],
+    MOVE_RECEIVE:['Átvett mennyiségek ellenőrzése','Átvétel igazolása'],
+    MOVE_RESOLVE:['Eltérés rendezése','Rendezés rögzítése']
+  };
+  const [title,confirm]=steps[review.action.type]||['Ellenőrzés rögzítés előtt','Ellenőriztem, rögzítem'];
+  return heading(title)+`<section id="review-panel" class="panel">${actionSummary(review.action)}<div class="actions">${button(confirm,'data-action="confirm-review"')}${button('Vissza a javításhoz','data-action="edit-review"','secondary')}</div></section>`;
 }
 function lineEditor(kind,index) {
   const form=kind==='receipt'?'receipt-form':`move-${kind}`;
@@ -300,32 +703,114 @@ function moveCreateView() {
   const key=`move-${kind}`;
   const from=val(key,'from',kind==='return'?'Csárda pult':'Fő raktár');
   const to=val(key,'to',kind==='return'?'Italraktár':'Csárda pult');
-  let out=heading(formTitles[kind],kind==='return'?'A raktárfelelős átveszi a maradékot. A visszaadó hely felelőse ezután igazolja a mennyiséget.':'A raktárfelelős elindítja az átadást. Az átvevő helyen tényleges számolás után igazolják az árut.');
+  let out=heading(formTitles[kind]);
   if(actor.role!=='manager')return out+guard('manager');
   return out+`<section class="panel"><form id="move-form" data-kind="${kind}">${val(key,'correctsMoveId')?`<input type="hidden" name="correctsMoveId" value="${esc(val(key,'correctsMoveId'))}"><div class="notice warning"><p>Korábbi átadás helyesbítése. Az eredeti ügy megmarad; most a ténylegesen szükséges vissza- vagy továbbmozgatást rögzíted.</p></div>${reason(key,'Miért szükséges a helyesbítés?')}`:''}<div class="form-grid">${select(kind==='return'?'Honnan hozták vissza?':'Melyik helyről adod ki?','from',LOCATIONS,from)}${select(kind==='return'?'Hová veszed vissza?':'Melyik hely kapja?','to',LOCATIONS,to)}</div><div id="move-backlog">${moveBacklog(from,to,kind)}</div>${Array.from({length:lineCounts[kind]},(_,i)=>lineEditor(kind,i)).join('')}${kind==='return'?'<p class="muted">A bontatlan palackot és a bontott maradékot külön sorba írd: például üvegben, illetve literben vagy deciliterben.</p>':''}<div class="actions">${button('Másik termék hozzáadása','data-action="add-line"','secondary')}${lineCounts[kind]>1?button('Utolsó sor törlése','data-action="remove-line"','secondary'):''}</div><div class="actions">${submit('Tételek ellenőrzése rögzítés előtt')}</div></form></section>`;
 }
 function record(list) { return list.find(r=>String(r.id)===String(selectedId)); }
+function moveReceiptAccess(m) {
+  const place=confirmationLocation(m);
+  const shift=activeShift(place);
+  const requiresShift=state.policy?.requireShift&&!WAREHOUSES.includes(place);
+  const needsShift=Boolean(requiresShift&&!shift);
+  const here=actor.role==='receiver'&&actor.location===place;
+  const assigned=here&&(!requiresShift||Boolean(actor.id&&shift&&[shift.assigneeId,shift.deputyId].includes(actor.id)));
+  const counting=state.counts.find(c=>c.status==='counting'&&[m.from,m.to].includes(c.location));
+  return {place,shift,needsShift,here,assigned,counting,canConfirm:m.status==='pending'&&assigned&&!counting};
+}
+function moveStep(label,title,body) {
+  return `<section class="move-step"><p class="move-step-label">${esc(label)}</p><h2>${esc(title)}</h2>${body}</section>`;
+}
+function moveTestHandoff(access=null) {
+  if(connection.mode!=='test'&&session.mode!=='local')return '';
+  const candidates=access?eligibleUsers(access.place):session.users.filter(u=>u.role==='manager');
+  const person=access?.shift?
+    candidates.find(u=>u.id===access.shift.assigneeId)||candidates.find(u=>u.id===access.shift.deputyId):
+    candidates.sort((a,b)=>a.name.localeCompare(b.name,'hu'))[0];
+  if(!person)return '';
+  const attrs=access?`data-open-tablet="${esc(access.place)}" data-suggest-user="${esc(person.id)}"`:'data-open-manager';
+  return `<div class="move-handoff">${button(access?`Belépés átvevőként · ${access.place}`:'Belépés raktárfelelősként',attrs,'secondary')}<p>A kipróbáláshoz válts dolgozót. A kiválasztott szereppel ide térsz vissza.</p></div>`;
+}
+function moveLineTitle(l) {
+  const p=l.productSnapshot||product(l.productId);
+  return p?`${p.name}${p.sourceCode?` · ${p.sourceCode}`:''}`:l.productId;
+}
+function receiptForm(m,place) {
+  const title=m.kind==='return'?'Mennyit adtál vissza?':place===m.from?'Mennyit adtál át?':'Mennyit vettél át?';
+  const fields=m.lines.map((l,i)=>{
+    const p=l.productSnapshot||product(l.productId);
+    const base=p?.baseUnit||l.unit;
+    const whole=p?.discrete??['db','adag','zacskó'].includes(base);
+    const unit=unitLabel(base);
+    const recorded=`${fmt(l.quantity)} ${unitLabel(l.unit)}`;
+    const converted=l.unit===base?'':` (${lineAmount(l,l.baseQuantity)})`;
+    const name=`received-${i}`;
+    return `<div class="move-quantity"><label for="f-${name}"><strong>${i+1}. ${esc(moveLineTitle(l))}</strong><span>Rögzítve ${esc(recorded+converted)}</span><span class="move-unit-label">Igazolt mennyiség (${esc(unit)})</span></label><div class="move-quantity-input"><input id="f-${name}" name="${name}" type="number" inputmode="${whole?'numeric':'decimal'}" value="${esc(val(`receive-${m.id}`,name))}" min="0" max="${esc(l.baseQuantity)}" step="${whole?'1':'any'}" required><span aria-hidden="true">${esc(unit)}</span></div></div>`;
+  }).join('');
+  return moveStep('2. lépés · Te következel',title,`<p>Tételenként a megszámolt mennyiséget írd be. Ha egy tételből semmit sem találtál, írj nullát.</p><form id="move-receive-form">${fields}${submit('Mennyiségek ellenőrzése')}</form>`);
+}
+function pendingMoveStep(m,access) {
+  const {place,shift,here,needsShift,counting,canConfirm}=access;
+  if(counting)return moveStep('2. lépés · Igazolás szünetel','Számolás folyik',`<p>A számolás helye <strong>${esc(counting.location)}</strong>. A mennyiséget a számolás leadása után lehet igazolni.</p>`);
+  if(canConfirm)return receiptForm(m,place);
+  if(here&&needsShift) {
+    return moveStep('2. lépés · Te következel','Indíts műszakot az igazoláshoz',`<p>A műszak megnyitása után visszatérsz ide, és beírhatod a megszámolt mennyiséget.</p><div class="move-open-shift" data-resume-move="${esc(m.id)}">${shiftOpenForm(place,[],eligibleUsers(place),false)}</div>`);
+  }
+  const responsible=shift?[shift.assigneeName,shift.deputyName].filter(Boolean).join(' vagy '):'';
+  const direction=m.kind==='return'?'a visszaadott mennyiséget':place===m.from?'az átadott mennyiséget':'az átvett mennyiséget';
+  const detail=needsShift?
+    `Itt még nincs nyitott műszak. A pult dolgozója a saját nevével nyit műszakot, majd igazolja ${direction}.`:
+    `${responsible?`<strong>${esc(responsible)}</strong>`:'A helyi átvevő'} igazolja ${direction}.`;
+  return moveStep('2. lépés · A helyi átvevő következik',`${place} visszaigazolására vár`,`<p>${detail}</p>${moveTestHandoff(access)}`);
+}
+function discrepancyMoveStep(m,access) {
+  const manager=actor.role==='manager';
+  const title=manager?'Tisztázd, hol van a különbözet':'A raktárfelelős egyeztet az átvevővel';
+  const differences=m.lines.filter(l=>l.pending>0).map(l=>`<li><span>${esc(moveLineTitle(l))}</span><strong>${esc(lineAmount(l,l.pending))}</strong></li>`).join('');
+  const body=`<p>Tisztázandó mennyiség</p><ul class="move-differences">${differences}</ul><p>Az igazolt mennyiség már a fogadó hely készletében van.</p>`;
+  const label=manager?'3. lépés · Te következel':'3. lépés · A raktárfelelős következik';
+  if(!manager)return moveStep(label,title,body+moveTestHandoff());
+  if(access.counting)return moveStep(label,title,body+`<p>A rendezés a számolás leadása után folytatható. A számolás helye <strong>${esc(access.counting.location)}</strong>.</p>`);
+  return moveStep(label,title,body+`<form id="move-resolve-form">${select('Hol van a fennmaradó áru?','resolution',[['','Válassz helyet'],['source',`A kiadó helyen · ${m.from}`],['destination',`A fogadó helyen · ${m.to}`]],val(`resolve-${m.id}`,'resolution'),'required')}${reason(`resolve-${m.id}`,'Mit állapítottatok meg?')}${submit('Egyeztetés ellenőrzése')}</form>`);
+}
+function closedMoveStep(m) {
+  const cancelled=m.status==='cancelled';
+  const title=cancelled?'Az átadást visszavonták':m.kind==='return'?'A visszavét lezárult':'Az átadás lezárult';
+  const message=cancelled?`Az áru a kiadó hely készletében maradt (${m.from}).`:
+    m.resolution==='source'?`Az igazolt mennyiség a fogadó helyre került. A különbözet visszakerült a kiadó hely készletébe (${m.from}).`:
+    `A teljes igazolt mennyiség a fogadó hely készletébe került (${m.to}).`;
+  const reasonText=cancelled?m.cancellationReason:m.reason;
+  return moveStep('Befejezve · Nincs további igazolás',title,`<p>${esc(message)}</p>${reasonText?`<p><strong>${cancelled?'A visszavonás indoka':'Az egyeztetés eredménye'}</strong><br>${esc(reasonText)}</p>`:''}<div class="actions">${button('Készlet megnyitása','data-view="stock"','secondary')}${button('Vissza a feladataimhoz','data-view="home"','secondary')}</div>`);
+}
+function moveLinesTable(m) {
+  const pending=m.status==='pending';
+  const discrepancy=m.status==='discrepancy';
+  const atSource=m.status==='done'&&m.resolution==='source';
+  return `<div class="table-wrap move-lines"><table><caption>Az átadás tételei</caption><thead><tr><th scope="col">Termék</th><th scope="col">Rögzítve</th>${pending||m.status==='cancelled'?'':'<th scope="col">Igazolva</th>'}${discrepancy?'<th scope="col">Tisztázandó</th>':atSource?'<th scope="col">Kiadónál maradt</th>':''}</tr></thead><tbody>${m.lines.map(l=>{
+    const recorded=`${fmt(l.quantity)} ${unitLabel(l.unit)}`;
+    const base=l.productSnapshot?.baseUnit||product(l.productId)?.baseUnit;
+    return `<tr><th scope="row">${esc(moveLineTitle(l))}</th><td>${esc(recorded)}${base&&base!==l.unit?`<small>${esc(lineAmount(l,l.baseQuantity))}</small>`:''}</td>${pending||m.status==='cancelled'?'':`<td>${esc(lineAmount(l,l.received))}</td>`}${discrepancy?`<td class="${l.pending?'has-difference':''}">${esc(lineAmount(l,l.pending))}</td>`:atSource?`<td>${esc(lineAmount(l,l.baseQuantity-l.received))}</td>`:''}</tr>`;
+  }).join('')}</tbody></table></div>`;
+}
 function moveDetailView() {
   const m=record(state.moves);
-  if(!m)return heading('Az átadás nem található')+button('Vissza a feladatokhoz','data-view="home"');
-  const place=confirmationLocation(m);
-  const mayConfirm=actor.role==='receiver'&&actor.location===place;
-  let out=heading(m.kind==='return'?'Visszavét igazolása':'Áru átvételének igazolása',`${m.from} → ${m.to}`)+`<div class="status-line"><span id="move-status" data-move-id="${m.id}" data-status="${m.status}" class="badge ${m.status==='done'?'':'pending'}">${esc(stateLabel(m.status))}</span><span>${m.kind==='return'?'Visszavét':'Átadás'} ${esc(moveReference(m))}</span></div><div id="move-timing" class="transfer-time detail-time" data-transfer-timing="${m.id}" data-detail="true">${transferTimeContent(m,true)}</div><p class="next-step">${['done','cancelled'].includes(m.status)?'Az ügy lezárult, nincs további igazolási feladat.':esc(nextStep(m))}</p>`;
-  if(m.correctsMoveId){const original=state.moves.find(x=>x.id===m.correctsMoveId);out+=`<p class="notice warning">Helyesbítő mozgás: ${original?esc(moveReference(original)):esc(m.correctsMoveId)}. Az eredeti ügy változatlanul megmaradt.</p>`;}
-  out+=`<div class="table-wrap"><table><caption>Az átadás tételei</caption><thead><tr><th>Termék</th><th>Rögzített mennyiség</th><th>Igazolt</th><th>Még nyitott</th></tr></thead><tbody>${m.lines.map(l=>`<tr><td>${esc(lineName(l))}</td><td>${fmt(l.quantity)} ${esc(unitLabel(l.unit))}</td><td>${lineAmount(l,l.received)}</td><td>${lineAmount(l,l.pending)}</td></tr>`).join('')}</tbody></table></div>`;
-  if(m.status==='pending') {
-    if(mayConfirm&&!WAREHOUSES.includes(actor.location)&&!activeShift())out+=`<div class="notice warning"><p>Az átvétel előtt indítsd el a pult műszakját a saját neveddel.</p>${button('Műszak indítása','data-view="shifts"','secondary')}</div>`;
-    if(!mayConfirm)out+=`<section class="panel"><h2>${esc(place)} visszaigazolására vár</h2><p>A raktárfelelős már rögzítette az árut. Most a ${esc(place)} kijelölt felelőse ellenőrzi a mennyiséget.</p><p class="muted small">A kipróbáláshoz beléphetsz az átvevő saját tesztfiókjával:</p>${button(`${place} átvevőjének belépése`,`data-open-tablet="${esc(place)}"`)}</section>`;
-    else out+=`<section class="panel"><h2>${m.kind==='return'?'Mennyit adtatok vissza?':place===m.from?'Mennyit adtatok át?':'Mennyit kaptatok meg?'}</h2><p>A ténylegesen ellenőrzött mennyiséget írd be. Ha kevesebb, a különbözetet a raktárfelelőssel kell tisztázni.</p><form id="move-receive-form">${m.lines.map((l,i)=>field(`${i+1}. ${lineName(l)} — rögzítve: ${fmt(l.quantity)} ${unitLabel(l.unit)}; igazolt mennyiség (${unitLabel(l.productSnapshot?.baseUnit||product(l.productId).baseUnit)})`,`received-${i}`,val(`receive-${m.id}`,`received-${i}`),`type="number" min="0" max="${l.baseQuantity}" step="${product(l.productId).baseUnit==='db'?'1':'any'}" required`)).join('')}${submit(m.kind==='return'?'Visszaadott mennyiség igazolása':'Átvett mennyiség igazolása')}</form></section>`;
-  } else if(m.status==='discrepancy') {
-    out+=`<div class="notice warning"><p>Az igazolt áru már átkerült a fogadó hely készletéhez. A nyitott különbözet nem lett selejt; tisztázni kell, hol van.</p></div>`;
-    if(actor.role!=='manager')out+=guard('manager');
-    else out+=`<section class="panel"><h2>Egyeztetés az átvevővel</h2><form id="move-resolve-form">${select('Hol van a fennmaradó áru?','resolution',[['source',`A kiadó helyen: ${m.from}`],['destination',`Az átvevő is igazolta: ${m.to}`]],val(`resolve-${m.id}`,'resolution','source'))}${reason(`resolve-${m.id}`,'Mit egyeztettetek, mi derült ki?')}${submit('Eltérés rendezése')}</form></section>`;
-  } else if(m.status==='cancelled')out+=`<section class="panel"><h2>A kiadást visszavonták.</h2><p>Az el nem vitt áru visszakerült a kiadó hely elérhető készletébe.</p><p>${esc(m.cancellationReason)}</p></section>`;
-  else out+=`<section class="panel"><h2>${m.kind==='return'?'A visszavét lezárult.':'Az átadás lezárult.'}</h2><p>A kiadott és igazolt mennyiségek szerepelnek a közös készletben.</p>${m.reason?`<p><strong>Egyeztetés:</strong> ${esc(m.reason)}</p>`:''}<div class="actions">${button('Megnézem a készletet','data-view="stock"')}${button('Vissza a feladataimhoz','data-view="home"','secondary')}</div></section>`;
+  if(!m||!visibleMove(m))return heading('Az átadás nem található')+button('Vissza a feladatokhoz','data-view="home"');
+  const access=moveReceiptAccess(m);
+  const closed=['done','cancelled'].includes(m.status);
+  const original=m.correctsMoveId&&state.moves.find(x=>x.id===m.correctsMoveId);
+  const overdue=transferTiming(m,appNow()).overdue;
+  let out=heading(`${m.kind==='return'?'Visszavét':'Átadás'} ${moveReference(m)}`,`${m.from} → ${m.to}`);
+  out+=`<div class="move-detail"><div class="move-status-line"><span id="move-status" data-move-id="${esc(m.id)}" data-status="${esc(m.status)}" class="badge ${overdue?'overdue':closed?'':'pending'}">${esc(overdue?'Késik a visszaigazolás':stateLabel(m.status))}</span></div>`;
+  if(m.correctsMoveId)out+=`<p class="notice warning">Helyesbítő mozgás ehhez az átadáshoz <strong>${esc(original?moveReference(original):m.correctsMoveId)}</strong>.</p>`;
+  if(m.status==='pending')out+=pendingMoveStep(m,access);
+  else if(m.status==='discrepancy')out+=discrepancyMoveStep(m,access);
+  else out+=closedMoveStep(m);
+  if(m.status==='discrepancy')out+=`<details><summary>Az összes rögzített és igazolt mennyiség</summary>${moveLinesTable(m)}</details>`;
+  else if(!access.canConfirm)out+=moveLinesTable(m);
+  out+=`<details class="move-times"><summary>Rögzítés és igazolás időpontjai</summary><div id="move-timing" class="transfer-time detail-time" data-transfer-timing="${esc(m.id)}" data-detail="true">${transferTimeContent(m,true)}</div></details>`;
   if(m.status==='pending'&&actor.role==='manager')out+=`<details><summary>Téves kiadás, az áru még a kiadó helyen van</summary><p>Csak akkor vond vissza, ha az áru ténylegesen nem indult el. Az eredeti bejegyzés és az indok megmarad.</p><form id="move-cancel-form">${reason(`cancel-${m.id}`,'Miért vonod vissza?')}${check('physicalStillAtSource','Ellenőriztem: az összes áru még a kiadó helyen van.')}${submit('Visszavonás ellenőrzése')}</form></details>`;
   if(m.status==='done'&&actor.role==='manager')out+=`<details><summary>Lezárt átadás helyesbítése</summary><p>Ha az árut vissza kell vinni vagy másik helyre kell mozgatni, új, az eredetihez kapcsolt mozgást indíts. A tényleges mennyiséget az új átvevő igazolja.</p>${button('Helyesbítést indítok',`data-correct-move="${m.id}"`,'secondary')}</details>`;
-  return out;
+  return out+'</div>';
 }
 function stockView() {
   const loc=stockLocation;
@@ -410,7 +895,7 @@ function historyView() {
   return heading('Eddigi műveletek','Az eredeti bejegyzés, a személy, az időpont és a helyesbítés együtt visszakereshető.')+`<div class="history-toolbar form-grid"><div class="field"><label for="history-search">Keresés ügyre, dolgozóra vagy műveletre</label><input id="history-search" type="search" value="${esc(historyFilters.search)}"></div>${select('Hely','history-location',[['','Minden hely'],...LOCATIONS],historyFilters.location,'data-history-filter="location"')}${select('Átadás jelenlegi állapota','history-status',[['','Minden állapot'],['pending','Igazolásra vár'],['discrepancy','Eltérés'],['done','Lezárva'],['cancelled','Visszavonva']],historyFilters.status,'data-history-filter="status"')}${field('Nap (budapesti idő szerint)','history-date',historyFilters.date,'type="date" data-history-filter="date"')}</div>`+(records.length?`<ul id="history-list" class="record-list">${rows.join('')}</ul>`:empty('Még nincs rögzített művelet.','A kezdeti tesztkészlet után végzett változások itt jelennek meg.'));
 }
 function helpView() {
-  return heading('Hogyan használd ezt a felületet?')+`<dl class="help-list"><dt>Saját belépés</dt><dd>A saját neveddel és PIN-kódoddal lépj be. Dolgozóváltáskor a felső „Másik dolgozó belépése” gombbal zárd le a jelenlegi belépést. A nyitott ügyek megmaradnak.</dd><dt>Áttekintés</dt><dd>Itt látod a különálló átadásokat, a késéseket, a műszakokat és az ellenőrzésre váró ügyeket.</dd><dt>Rögzítés előtt</dt><dd>A felület összefoglalja a helyeket és a tételeket. Csak az „Ellenőriztem, rögzítem” gomb küldi be a műveletet.</dd><dt>Piszkozat</dt><dd>A bevitelt a saját nevedhez mentjük. A mentés jelzi, hogy a közös rendszerben, ezen a készüléken vagy csak ebben az ablakban őrződik meg. Kapcsolat-visszatéréskor nincs automatikus készletkönyvelés.</dd><dt>Műszak</dt><dd>A ténylegesen működő pultnál indíts műszakot és jelöld az átvevőt. Műszakváltáskor add át a feladatot; a korábbi átadások továbbra is látszanak. A műszak végén számold meg a maradékot.</dd><dt>Téves kiadás</dt><dd>Ha az áru még nem indult el, a raktárfelelős indokkal visszavonhatja. Lezárt átadásnál új, az eredetihez kapcsolt helyesbítő mozgás szükséges; az előzmény nem törlődik.</dd></dl><details><summary>A termékek és a tesztkészlet eredete</summary><p>A termékek között szerepelnek a beküldött leltáríveken olvasható kódok, nevek és egységek. A régi papíros mennyiségeket nem vettük át. Minden induló készlet és a korábbi általános mintatermékek palackreferenciája kitalált tesztadat.</p><p>A nyomtatott termékkód még nem igazolt StoreHouse API-azonosító. Hiányzó karton- vagy palackátváltást nem találunk ki a névből; csak a termékhez megadott egységek választhatók.</p></details><details><summary>Mi működik most, és mi vár rendszerkapcsolatra?</summary><p>A rögzítés, ellenőrzés, névhez kötött előzmény és a műszakok a tesztüzemben kipróbálhatók. A közös kiszolgálós változat több készülék munkáját tárolja. Az önálló HTML helyi próba; a mentés lehetőségét mindig a felső állapot mutatja.</p><p>A valódi r_keeper / StoreHouse-kapcsolat, szállítólevél-fotókiolvasás és a helyszíni készlet még nincs bekötve. A kasszás fogyás később a meglévő rendszerből érkezik, ismételt levonás nélkül.</p></details><details><summary>Mit jelent a piros késési jelzés?</summary><p>A kiadástól számított 30 perc után a még nem igazolt ügy piros lesz. Ez nem jelent készlethiányt és nem igazolja automatikusan az árut. Részleges igazolás után a maradék raktárfelelősi eltérésrendezés.</p><p>A közös rendszerben a kiszolgáló órája adja az időpontokat. A kijelzés budapesti idő szerint történik.</p></details>${session.mode==='local'?`<details class="demo-controls"><summary>Késés kipróbálása várakozás nélkül</summary><p>A helyi tesztóra 31 perccel előrelép. Ez nem változtat készletet vagy igazolást.</p>${button('Helyi tesztóra: +31 perc','data-action="advance-demo-clock"','secondary')}</details><details class="demo-controls"><summary>A helyi teszt újrakezdése</summary><p>A helyi próba összes készletművelete és előzménye törlődik, és visszaáll a kezdeti tesztkészlet. A közös kiszolgálót ez nem érinti.</p><form id="reset-form">${check('confirmed','Törlöm a helyi teszt korábbi rögzítéseit.')}${submit('Helyi teszt újrakezdése')}</form></details>`:''}`;
+  return heading('Hogyan használd ezt a felületet?')+`<dl class="help-list"><dt>Saját belépés</dt><dd>A saját neveddel és PIN-kódoddal lépj be. Dolgozóváltáskor a felső „Dolgozóváltás” gombbal zárd le a jelenlegi belépést. A nyitott ügyek megmaradnak.</dd><dt>Teendők</dt><dd>Itt látod a különálló átadásokat, a késéseket, a műszakokat és az ellenőrzésre váró ügyeket.</dd><dt>Rögzítés előtt</dt><dd>A felület összefoglalja a helyeket és a tételeket. Az ellenőrző képernyőn javíthatsz, vagy a műveletet megnevező gombbal véglegesíthetsz.</dd><dt>Piszkozat</dt><dd>A bevitelt a saját nevedhez mentjük. A mentés jelzi, hogy a közös rendszerben, ezen a készüléken vagy csak ebben az ablakban őrződik meg. Kapcsolat-visszatéréskor nincs automatikus készletkönyvelés.</dd><dt>Műszak</dt><dd>A ténylegesen működő pultnál indíts műszakot és jelöld az átvevőt. Műszakváltáskor add át a feladatot; a korábbi átadások továbbra is látszanak. A műszak végén számold meg a maradékot.</dd><dt>Téves kiadás</dt><dd>Ha az áru még nem indult el, a raktárfelelős indokkal visszavonhatja. Lezárt átadásnál új, az eredetihez kapcsolt helyesbítő mozgás szükséges; az előzmény nem törlődik.</dd></dl><details><summary>A termékek és a tesztkészlet eredete</summary><p>A termékek között szerepelnek a beküldött leltáríveken olvasható kódok, nevek és egységek. A régi papíros mennyiségeket nem vettük át. Minden induló készlet és a korábbi általános mintatermékek palackreferenciája kitalált tesztadat.</p><p>A nyomtatott termékkód még nem igazolt StoreHouse API-azonosító. Hiányzó karton- vagy palackátváltást nem találunk ki a névből; csak a termékhez megadott egységek választhatók.</p></details><details><summary>Mi működik most, és mi vár rendszerkapcsolatra?</summary><p>A rögzítés, ellenőrzés, névhez kötött előzmény és a műszakok a tesztüzemben kipróbálhatók. A közös kiszolgálós változat több készülék munkáját tárolja. Az önálló HTML helyi próba; a mentés lehetőségét a lap alján láthatod.</p><p>A valódi r_keeper / StoreHouse-kapcsolat, szállítólevél-fotókiolvasás és a helyszíni készlet még nincs bekötve. A kasszás fogyás később a meglévő rendszerből érkezik, ismételt levonás nélkül.</p></details><details><summary>Mit jelent a piros késési jelzés?</summary><p>A kiadástól számított 30 perc után a még nem igazolt ügy piros lesz. Ez nem jelent készlethiányt és nem igazolja automatikusan az árut. Részleges igazolás után a maradék raktárfelelősi eltérésrendezés.</p><p>A közös rendszerben a kiszolgáló órája adja az időpontokat. A kijelzés budapesti idő szerint történik.</p></details>${session.mode==='local'?`<details class="demo-controls"><summary>Késés kipróbálása várakozás nélkül</summary><p>A helyi tesztóra 31 perccel előrelép. Ez nem változtat készletet vagy igazolást.</p>${button('Helyi tesztóra: +31 perc','data-action="advance-demo-clock"','secondary')}</details><details class="demo-controls"><summary>A helyi teszt újrakezdése</summary><p>A helyi próba összes készletművelete és előzménye törlődik, és visszaáll a kezdeti tesztkészlet. A közös kiszolgálót ez nem érinti.</p><form id="reset-form">${check('confirmed','Törlöm a helyi teszt korábbi rögzítéseit.')}${submit('Helyi teszt újrakezdése')}</form></details>`:''}`;
 }
 const screens={login:loginView,review:reviewView,shifts:shiftsView,shiftDetail:shiftDetailView,home:homeView,receipt:receiptView,issue:moveCreateView,return:moveCreateView,move:moveDetailView,stock:stockView,waste:wasteView,wasteDetail:wasteDetailView,count:countStartView,countDetail:countDetailView,history:historyView,help:helpView};
 function draftKey(form) {
@@ -527,9 +1012,12 @@ function updateStatus() {
   clock.textContent=connection.demoClockOffsetMinutes?`Előreléptetett helyi tesztóra: +${connection.demoClockOffsetMinutes} perc.`:'';
   updateDraftConflict();
   status.hidden=!session.authenticated;
-  status.className=`connection-status${connectionError?' connection-error':''}`;
-  status.innerHTML=session.authenticated?`<strong>${session.mode==='server'?'Közös tesztüzem':'Helyi tesztüzem'}</strong><span>${esc(connectionError||session.storage?.label||'')}</span><span>StoreHouse / r_keeper: nincs összekötve</span>${connection.lastSuccessfulAt?`<span>Utolsó frissítés: ${timeTag(connection.lastSuccessfulAt,true)}</span>`:''}`:'';
-  draft.hidden=!session.authenticated||!draftMessage;
+  status.innerHTML=session.authenticated?`<strong>${session.mode==='server'?'Közös tesztüzem':'Helyi tesztüzem'}</strong>${session.mode==='local'?`<span>${esc(session.storage?.label||'')}</span>`:''}${connection.lastSuccessfulAt?`<span>Utolsó frissítés: ${timeTag(connection.lastSuccessfulAt,true)}</span>`:''}`:'';
+  const warning=document.querySelector('#connection-warning');
+  const temporary=session.authenticated&&session.mode==='local'&&!session.storage?.persistent;
+  warning.hidden=!session.authenticated||(!connectionError&&!temporary);
+  warning.textContent=connectionError||(temporary?'Ebben az ablakban a böngésző nem engedélyezi a tartós mentést. Bezáráskor elvesznek az itt rögzített tesztadatok.':'');
+  draft.hidden=!session.authenticated||!draftMessage||(!draftError&&!app.querySelector('form')&&view!=='review');
   draft.textContent=draftMessage;
   draft.className=`draft-status${draftError?' draft-error':''}`;
   pending.hidden=!session.authenticated||!next;
@@ -537,19 +1025,18 @@ function updateStatus() {
   if(next&&pending.renderSignature!==pendingSignature)pending.innerHTML=`<strong>Egy beküldés eredményét még ellenőrizni kell.</strong><p>A válasz nem érkezett meg biztosan. Új műveletet addig ne indíts; az eredeti beküldés azonosítója megmaradt.</p><div class="actions">${button('Ellenőrzöm a beküldés eredményét','data-action="check-pending"','secondary')}${pending.dataset.missing==='true'?button('Az eredeti beküldést megismétlem','data-action="retry-pending"','secondary'):''}</div>`;
   if(!next)pending.dataset.missing='false';
   pending.renderSignature=pendingSignature;
-  document.querySelector('.page-footer').textContent=session.mode==='server'?'Közös tesztadatok: az ügyek és az előzmények a kiszolgálón megmaradnak. A PDF terméknevei mellett minden készletmennyiség próbaadat.':session.storage?.persistent?'Helyi tesztadatok: ezen a böngészőn megmaradnak. Másik készülékkel a közös kiszolgálós változatot használd.':'Ebben az előnézetben a tárolás nem engedélyezett. Az adatok csak az ablak bezárásáig maradnak meg.';
+  document.querySelector('#storage-note').textContent=session.mode==='server'?'Próbakészlet. A rögzített műveletek a közös tesztadatbázisba kerülnek. Az éles StoreHouse-kapcsolat még nincs bekötve.':session.storage?.persistent?'Próbakészlet. Az adatok ebben a böngészőben maradnak.':'Helyi próba. Az adatok csak az ablak bezárásáig maradnak meg.';
 }
 function refreshLines() {
   app.querySelectorAll('[data-line]').forEach(row=>{
     const index=row.dataset.line,form=row.closest('form');
     const p=product(form.elements.namedItem(`product-${index}`).value),output=row.querySelector('[data-line-summary]');
-    if(!p){output.textContent='Válaszd ki az árut és a mennyiséget.';return;}
+    if(!p){output.textContent='';return;}
     const raw=form.elements.namedItem(`quantity-${index}`).value;
     let text='';
     try{if(raw!=='')text=`Ez összesen ${amount(p.id,convertQuantity(p,Number(raw),form.elements.namedItem(`unit-${index}`).value))}. `;}catch(error){text=error.message+' ';}
     if(form.id==='move-form')text+=`A kiadó helyen elérhető: ${amount(p.id,stockAt(state,form.elements.namedItem('from').value,p.id))}. `;
     if(p.needsReview)text+='A forrásban javítás vagy bizonytalan adat szerepel: a nyomtatott terméket ellenőrizd. ';
-    if(p.sourceCode)text+='A PDF-ből származó termék; a mennyiség tesztadat.';
     output.textContent=text||'Add meg a mennyiséget.';
   });
   const progress=app.querySelector('#count-progress');
@@ -563,14 +1050,19 @@ function refreshBacklog() {
 }
 function refreshDashboardQueue() {
   const queue=app.querySelector('#transfer-groups');if(!queue)return;
+  const markup=transferGroups();
+  if(queue.dashboardMarkup===markup)return;
   const focused=queue.contains(document.activeElement)?document.activeElement.dataset.moveId:null;
-  queue.innerHTML=transferGroups();
+  queue.innerHTML=markup;
+  queue.dashboardMarkup=markup;
   if(focused)queue.querySelector(`[data-move-id="${focused}"]`)?.focus({preventScroll:true});
 }
 function refreshTimedAreas() {
   if(!session.authenticated)return;
   if(view==='home'){
     const values=dashboardValues();
+    const late=app.querySelector('[data-late-total]');
+    if(late){late.hidden=!values.overdue;late.textContent=`${values.overdue} késik`;}
     app.querySelectorAll('[data-metric]').forEach(el=>{const key=el.dataset.metric;el.dataset.value=values[key];el.querySelector('strong').textContent=values[key];el.classList.toggle('has-overdue',key==='overdue'&&values[key]>0);});
     refreshDashboardQueue();
   }else{
@@ -582,8 +1074,9 @@ function refreshTimedAreas() {
 }
 function render(focus=false) {
   document.querySelector('#actor-name').textContent=session.authenticated?actor.name:'Nincs bejelentkezve';
-  document.querySelector('#actor-place').textContent=session.authenticated?(actor.role==='manager'?'Raktárfelelős · minden hely':actor.location):'Személyes belépés szükséges';
-  document.querySelector('#lock-session').hidden=!session.authenticated;
+  const receiverContext=actor.name.endsWith(' · '+actor.location)?'Átvevő':`Átvevő · ${actor.location}`;
+  document.querySelector('#actor-place').textContent=actor.role==='manager'?'Minden készlethely':receiverContext;
+  document.querySelector('.session').hidden=!session.authenticated;
   document.querySelector('#nav').hidden=!session.authenticated;
   if(!session.authenticated)view='login';
   app.innerHTML=screens[view]();
@@ -630,7 +1123,7 @@ async function signOut(suggested='',resume=null) {
   await flushDrafts();
   try{await runtime.logout();}catch(error){notify(error.message,true);return;}
   session.authenticated=false;drafts={};savedDrafts={};draftMessage='';draftWrites.clear();review=null;
-  loginSuggestion=suggested;resumeAfterLogin=resume;view='login';render(true);
+  loginSuggestion=suggested;resumeAfterLogin=resume;view='login';feedback.replaceChildren();render(true);
 }
 async function processForm(form) {
   if(!form||busy)return;
@@ -644,7 +1137,7 @@ async function processForm(form) {
       const loaded=await runtime.loadDrafts();drafts=loaded.drafts||{};savedDrafts=loaded.saved||{};restoreLineCounts();draftError=Object.values(savedDrafts).some(s=>s.conflict);draftMessage=draftError?'Egy piszkozatot másik készüléken is módosítottak. Ellenőrizd a beviteledet; nem írtuk felül automatikusan.':Object.keys(drafts).length?'A saját korábbi piszkozataid visszatöltve.':'';
       stockLocation=actor.role==='receiver'?actor.location:'Fő raktár';
       view=resumeAfterLogin?.view||'home';selectedId=resumeAfterLogin?.selectedId||null;resumeAfterLogin=null;review=null;
-      render(true);notify(`Beléptél: ${actor.name}. A rögzítések a saját nevedhez tartoznak.`);
+      feedback.replaceChildren();render(true);
     }catch(error){notify(error.message,true);}finally{setBusy(false);}return;
   }
   remember(form);await flushDrafts();
@@ -665,7 +1158,12 @@ async function processForm(form) {
       case 'count-approve-form':action={type:'COUNT_APPROVE',id:selectedId,adjustment:data.get('adjustment'),reason:data.get('reason')};after=()=>{view='countDetail';};break;
       case 'count-cancel-form':action={type:'COUNT_CANCEL',id:selectedId,reason:data.get('reason')};after=()=>{view='countDetail';};break;
       case 'count-include-form':action={type:'COUNT_INCLUDE_PRODUCTS',id:selectedId,productIds:[data.get('product-include')]};after=()=>{view='countDetail';};break;
-      case 'shift-open-form':action={type:'SHIFT_OPEN',location:data.get('location'),assigneeId:data.get('assigneeId'),deputyId:data.get('deputyId')||undefined};after=()=>{selectedId=state.shifts.at(-1).id;view='shiftDetail';};break;
+      case 'shift-open-form':{
+        const resumeMove=form.closest('[data-resume-move]')?.dataset.resumeMove;
+        action={type:'SHIFT_OPEN',location:data.get('location'),assigneeId:data.get('assigneeId'),deputyId:data.get('deputyId')||undefined};
+        after=()=>{selectedId=resumeMove||state.shifts.at(-1).id;view=resumeMove?'move':'shiftDetail';};
+        break;
+      }
       case 'shift-handover-form':action={type:'SHIFT_HANDOVER',id:selectedId,assigneeId:data.get('assigneeId'),deputyId:data.get('deputyId')||undefined,reason:data.get('reason')};after=()=>{view='shiftDetail';};break;
       case 'reset-form':applySnapshot(await runtime.reset());drafts={};savedDrafts={};draftMessage='';demoClockOffset=0;transferFilter='all';Object.keys(lineCounts).forEach(k=>lineCounts[k]=1);selectedId=null;view='home';render(true);notify('A helyi tesztadatok alaphelyzetbe álltak.');return;
       default:return;
@@ -707,9 +1205,14 @@ document.addEventListener('click',async event=>{
   const target=event.target.closest('button');if(!target||target.matches(':disabled')||busy)return;
   if(target.type==='submit'&&target.form){event.preventDefault();await processForm(target.form);return;}
   if(target.dataset.action==='lock'){await signOut();return;}
-  if(target.dataset.openTablet||target.hasAttribute('data-open-manager')){const who=session.users.find(u=>target.hasAttribute('data-open-manager')?u.role==='manager':u.role==='receiver'&&u.location===target.dataset.openTablet);await signOut(who?.id||'',{view,selectedId});return;}
+  if(target.dataset.openTablet||target.hasAttribute('data-open-manager')){
+    const users=target.hasAttribute('data-open-manager')?session.users.filter(u=>u.role==='manager'):eligibleUsers(target.dataset.openTablet);
+    const who=users.find(u=>u.id===target.dataset.suggestUser)||users[0];
+    await signOut(who?.id||'',{view,selectedId});return;
+  }
   if(target.dataset.action==='confirm-review'&&review){await commit(review.action,review.after,review.key,review.expectedRevision);return;}
   if(target.dataset.action==='edit-review'&&review){view=review.returnView;selectedId=review.selectedId;review=null;render(true);return;}
+  if(target.dataset.priorityKind){openRecord(target.dataset.priorityKind,target.dataset.priorityId);return;}
   if(target.dataset.transferFilter){transferFilter=target.dataset.transferFilter;refreshDashboardQueue();app.querySelectorAll('[data-transfer-filter]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.transferFilter===transferFilter));return;}
   if(target.dataset.view){navigate(target.dataset.view);return;}
   if(target.dataset.moveId){openRecord('move',target.dataset.moveId);return;}
@@ -763,7 +1266,8 @@ async function refreshSharedState() {
   polling=true;
   try{
     const previous=revision;applySnapshot(await runtime.refresh());
-    if(previous!==revision&&!app.querySelector('form')&&view!=='review')render();
+    const editing=Array.from(app.querySelectorAll('form')).some(form=>view!=='move'||!form.closest('details:not([open])'));
+    if(previous!==revision&&!editing&&view!=='review')render();
     else if(previous!==revision){connectionError='Új adat érkezett. Beküldés előtt ellenőrizd a friss állapotot; a beviteled megmaradt.';}
   }catch(error){connectionError=error.message;if(['UNAUTHORIZED','SESSION_CHANGED'].includes(error.code))await lockExpiredSession();}
   finally{polling=false;refreshTimedAreas();updateStatus();}

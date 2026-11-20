@@ -7,20 +7,28 @@
   <meta name="description" content="Összefüggő, közös készlettel kipróbálható raktári munkafolyamatok.">
   <title>Raktár – a napi munka</title>
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="shell.css">
+  <link rel="stylesheet" href="dashboard.css">
+  <link rel="stylesheet" href="move-detail.css">
   <script type="module" src="app.mjs"></script>
 </head>
 <body>
   <a class="skip-link" href="#app">Ugrás a feladathoz</a>
-  <div class="demo-bar"><p><strong>Tesztüzem</strong><span>A PDF-ből származó termékekhez próbakészlet tartozik. A valódi r_keeper / StoreHouse adatai nem változnak.</span><span id="demo-clock-notice" hidden></span></p></div>
   <header class="site-header">
-    <button type="button" class="wordmark" data-view="home">Raktár<span>A napi munka, egy helyen</span></button>
-    <div class="session"><strong id="actor-name">Raktárfelelős</strong><span id="actor-place">Raktári feladatok</span>
-      <button type="button" id="lock-session" class="session-lock" data-action="lock" hidden>Másik dolgozó belépése / zárolás</button>
+    <div class="masthead-inner">
+      <button type="button" class="wordmark" data-view="home" aria-label="Tordasi Raktár – kezdőlap">
+        <svg viewBox="0 0 40 40" width="37" height="37" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="m4 14 16-9 16 9v20H4zM4 14h32M10 34V20h20v14M10 26h20M20 20v6M16 26v8M24 26v8"/></svg>
+        Tordasi Raktár
+      </button>
+      <span class="mode-label">Tesztüzem</span>
+      <div class="session" hidden><div class="session-who"><strong id="actor-name"></strong><span id="actor-place"></span></div>
+        <button type="button" id="lock-session" class="session-lock" data-action="lock" title="A tablet zárolása és másik dolgozó belépése">Dolgozóváltás</button>
+      </div>
     </div>
   </header>
-  <nav id="nav" class="navigation" aria-label="Fő menü"><button type="button" data-view="home" aria-current="page">Áttekintés</button><button type="button" data-view="stock">Készlet</button><button type="button" data-view="history">Eddigi műveletek</button><button type="button" data-view="help">Segítség</button></nav>
-  <main><div id="connection-status" class="connection-status" hidden></div><div id="pending-command" class="notice warning" role="status" hidden></div><section id="draft-conflict" class="notice warning" hidden></section><div id="draft-status" class="draft-status" role="status" hidden></div><div id="feedback" class="feedback" role="status" aria-live="polite" aria-atomic="true"></div><div id="app" tabindex="-1"><h1>A felület betöltése</h1></div></main>
+  <nav id="nav" class="navigation" aria-label="Főmenü" hidden><button type="button" data-view="home" aria-current="page">Teendők</button><button type="button" data-view="stock">Készlet</button><button type="button" data-view="history">Előzmények</button><button type="button" data-view="help">Segítség</button></nav>
+  <main><div id="demo-clock-notice" class="notice warning" hidden></div><div id="connection-warning" class="notice danger" role="status" hidden></div><div id="pending-command" class="notice warning" role="status" hidden></div><section id="draft-conflict" class="notice warning" hidden></section><div id="draft-status" class="draft-status" role="status" hidden></div><div id="feedback" class="feedback" role="status" aria-live="polite" aria-atomic="true"></div><div id="app" tabindex="-1"><h1>A felület betöltése</h1></div></main>
   <noscript>A kattintható felülethez JavaScript szükséges.</noscript>
-  <footer class="page-footer">A tesztadatok tárolásának állapota betöltés után jelenik meg.</footer>
+  <footer class="page-footer"><div id="connection-status" class="connection-status" hidden></div><p id="storage-note">Próbakészlet · Az éles kassza és raktár adatai külön maradnak.</p></footer>
 </body>
 </html>

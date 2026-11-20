@@ -65,7 +65,7 @@ if(phase==='start'){
   const context=JSON.parse(readFileSync(contextFile,'utf8')),proof=JSON.parse(readFileSync(proofFile,'utf8'));
   const {cookie,command,draft,moveId,runId}=context;
   const status=ok(await request('/api/admin/status',{cookie}));assert.notEqual(status.buildId,proof.afterBoot.buildId);
-  for(const asset of ['demo/app.mjs','demo/style.css','demo/model.mjs','demo/runtime.mjs','src/domain/inventory.mjs','data/test-catalog.mjs'])assert.equal(digest(ok(await request('/'+asset))),digest(readFileSync(asset,'utf8')),asset);
+  for(const asset of ['demo/app.mjs','demo/style.css','demo/shell.css','demo/dashboard.css','demo/move-detail.css','demo/model.mjs','demo/runtime.mjs','src/domain/inventory.mjs','data/test-catalog.mjs'])assert.equal(digest(ok(await request('/'+asset))),digest(readFileSync(asset,'utf8')),asset);
   const current=ok(await request('/api/state',{cookie}));assert.equal(digest(current.state),digest(context.state));
   assert.equal(digest(ok(await request('/api/drafts',{cookie})).drafts.find(d=>d.key===draft.key)),digest(draft));
   assert.equal((await request('/api/admin/restart-test',{method:'POST',cookie,data:{},headers:{'X-Operations-Key':secrets.OPERATIONS_KEY}})).status,404);

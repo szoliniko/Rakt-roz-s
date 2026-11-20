@@ -1,5 +1,7 @@
 # Raktárkezelő felület – egyeztetési jegyzet
 
+**2026. november 20.** A két szerep együttes kipróbálásakor a felhasználót elsősorban az zavarta, hogy egyszerre túl sok mindent látott. A tesztfelület ezért a dolgozó következő teendőjét emeli ki. A részletes összesítések és előzmények kérésre nyithatók meg. Egy eszközön a következő dolgozó saját PIN-kódjával visszatérhet ugyanahhoz az átadáshoz. Az új felület használhatóságáról még várunk felhasználói visszajelzést.
+
 Állapot: a kiküldött üzleti kérdések megválaszolva, az egyeztetett döntések rögzítve. A technikai feltárás és a megvalósítás még hátravan.
 
 ## A felhasználó által megadott keretek

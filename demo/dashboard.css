@@ -1,0 +1,102 @@
+/* Role-specific home screen. Active work stays above the record lists. */
+.warehouse-dashboard { --dash-rule: #d1dccf; min-width: 0; }
+.dash-heading {
+  display: flex; align-items: baseline; justify-content: space-between;
+  flex-wrap: wrap; gap: .25rem 1rem; margin-bottom: clamp(1rem, 2.2vw, 1.55rem);
+}
+.dash-heading h1 { margin: 0; font-size: clamp(1.75rem, 3.4vw, 2.55rem); letter-spacing: -.035em; }
+.dash-heading > span { color: var(--muted); font-size: .88rem; }
+.dash-start {
+  display: grid; grid-template-columns: minmax(0, 1.16fr) minmax(0, 1fr);
+  overflow: hidden; background: white; border: 1px solid var(--dash-rule); border-radius: 14px;
+}
+.dash-focus, .dash-actions { min-width: 0; padding: clamp(1.15rem, 2.6vw, 1.85rem); }
+.dash-focus { background: #e7efe5; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; }
+.dash-focus:only-child { grid-column: 1 / -1; }
+.dash-focus h2 { margin: 0; color: #183e2e; font-weight: 700; font-size: clamp(1.25rem, 2.5vw, 1.65rem); letter-spacing: -.025em; }
+.dash-focus p { margin: .42rem 0 1.12rem; color: #3f5846; font-size: .94rem; }
+.warehouse-dashboard .dash-focus-action {
+  min-height: 48px; gap: .8rem; padding: .65rem 1rem; border: 0; background: var(--green); color: white;
+}
+.warehouse-dashboard .dash-focus-action:hover { background: #153e2d; }
+.dash-actions { display: flex; flex-direction: column; justify-content: center; }
+.dash-actions h2 { margin: 0 0 .65rem; font-size: 1.1rem; letter-spacing: -.015em; }
+.dash-action-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .3rem .7rem; }
+.dash-action-grid button {
+  display: flex; align-items: center; gap: .65rem; min-height: 46px; min-width: 0;
+  padding: .45rem .55rem; text-align: left; color: var(--green); background: transparent;
+  border: 1px solid transparent; border-radius: 7px; font-size: .94rem; font-weight: 650; line-height: 1.3;
+}
+.dash-action-grid svg, .dash-focus-action svg { flex-shrink: 0; }
+.dash-action-grid button:hover { background: #eef4ec; border-color: var(--dash-rule); }
+.dash-queue { margin-top: clamp(1.55rem, 3.4vw, 2.3rem); }
+.dash-queue-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem 1rem; flex-wrap: wrap; margin-bottom: .7rem; }
+.dash-queue-head h2 { display: flex; align-items: baseline; gap: .55rem; margin: 0; font-size: 1.35rem; letter-spacing: -.025em; }
+.dash-queue-title { display: flex; align-items: center; flex-wrap: wrap; gap: .35rem .65rem; }
+.dash-late { color: #922c25; font-size: .88rem; font-weight: 650; }
+.dash-queue-head h2 span, .dash-fold summary span {
+  font-variant-numeric: tabular-nums; color: #46604e; font-size: .9rem; font-weight: 600;
+  background: #e7ede5; border-radius: 4px; padding: .08rem .42rem;
+}
+.warehouse-dashboard .transfer-filters { gap: .22rem; margin: 0; }
+.warehouse-dashboard .button.filter { min-height: 44px; padding: .32rem .65rem; background: transparent; border-color: transparent; border-radius: 6px; font-size: .86rem; }
+.warehouse-dashboard .button.filter[aria-pressed=true] { background: #deeadf; border-color: #a6bca8; color: #184c31; }
+.warehouse-dashboard .button.filter:hover { background: #e7eee6; }
+.warehouse-dashboard .transfer-group { border-color: var(--dash-rule); border-radius: 12px; margin-bottom: .85rem; }
+.warehouse-dashboard .transfer-group > header { padding: .53rem 1rem; background: #edf2eb; }
+.warehouse-dashboard .transfer-group > header h3 { font-size: 1rem; }
+.warehouse-dashboard .transfer-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .75rem 1rem;
+  padding: .85rem 1rem 1rem; border-color: var(--dash-rule);
+}
+.warehouse-dashboard .transfer-content { min-width: 0; overflow-wrap: anywhere; }
+.warehouse-dashboard .transfer-content > h3 { margin: 0 0 .13rem; color: var(--muted); font-size: .8rem; font-variant-numeric: tabular-nums; }
+.warehouse-dashboard .transfer-route { margin: 0; font-size: 1.06rem; color: var(--ink); }
+.warehouse-dashboard .transfer-items { margin: .14rem 0 .35rem; color: #46574a; font-size: .91rem; }
+.warehouse-dashboard .transfer-time { gap: .2rem .75rem; line-height: 1.45; font-size: .82rem; }
+.warehouse-dashboard .transfer-time > span:has(time) { flex-basis: auto; }
+.warehouse-dashboard .next-step { margin: .42rem 0 0; color: #384d40; font-size: .9rem; }
+.warehouse-dashboard .transfer-row > .button, .dash-other-list .button { min-height: 46px; padding: .45rem .85rem; font-size: .9rem; }
+.dash-empty { padding: .7rem 0; color: var(--muted); }
+.dash-folds { margin-top: 1.3rem; }
+.warehouse-dashboard .dash-fold, .warehouse-dashboard .draft-list {
+  padding: 0; margin: 0; background: transparent; border: 0; border-top: 1px solid var(--dash-rule); border-radius: 0;
+}
+.warehouse-dashboard .dash-fold:last-child { border-bottom: 1px solid var(--dash-rule); }
+.warehouse-dashboard .draft-list { margin-top: 1rem; }
+.warehouse-dashboard .dash-fold > summary, .warehouse-dashboard .draft-list > summary {
+  padding: .72rem .3rem; min-height: 46px; color: var(--green); font-size: .95rem; font-weight: 650;
+}
+.warehouse-dashboard .dash-fold summary span { margin-left: .32rem; font-size: .8rem; }
+.warehouse-dashboard .dash-fold > .record-list, .warehouse-dashboard .draft-list > .record-list { margin: .5rem .3rem; }
+.warehouse-dashboard .dashboard-metrics {
+  grid-template-columns: repeat(4, minmax(0, 1fr)); margin: .25rem 0 .8rem; border-radius: 8px;
+}
+.warehouse-dashboard .metric { padding: .65rem .75rem; gap: .3rem; align-items: center; }
+.warehouse-dashboard .metric > strong { font-size: 1.12rem; }
+.warehouse-dashboard .metric > span { font-size: .82rem; }
+.dash-other-list { padding: 0; list-style: none; margin: .25rem 0 .75rem; }
+.dash-other-list > li { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .4rem .75rem; padding: .6rem .3rem; }
+.dash-other-list > li + li { margin: 0; border-top: 1px solid var(--line); }
+.dash-other-list p { margin: .14rem 0 0; font-size: .9rem; color: var(--muted); }
+@media (max-width: 760px) {
+  .dash-start { grid-template-columns: 1fr; }
+  .dash-focus, .dash-actions { padding: 1rem 1.1rem; }
+  .dash-actions { padding-block: .7rem .75rem; }
+  .dash-actions h2 { margin-bottom: .2rem; font-size: 1rem; }
+  .dash-action-grid { gap: 0 .5rem; }
+  .dash-action-grid button { min-height: 46px; }
+  .warehouse-dashboard .dashboard-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 540px) {
+  .dash-heading { display: block; }
+  .dash-heading > span { display: block; margin-top: .2rem; }
+  .warehouse-dashboard .transfer-row { grid-template-columns: 1fr; gap: .5rem; }
+  .warehouse-dashboard .transfer-row > .button { justify-self: start; width: auto; }
+  .dash-queue-head { align-items: start; }
+  .warehouse-dashboard .transfer-filters { width: 100%; }
+  .warehouse-dashboard .button.filter { flex: 0 1 auto; }
+}
+@media (max-width: 350px) {
+  .dash-action-grid { grid-template-columns: 1fr; }
+}

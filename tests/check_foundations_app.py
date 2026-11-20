@@ -234,6 +234,7 @@ def check(output, capture=True):
             after_issue = manager.snapshot()
             assert after_issue['state']['stocks'][WAREHOUSE][SOURCE_ID] == before['state']['stocks'][WAREHOUSE][SOURCE_ID] - 3
             assert after_issue['state']['stocks'][BAR][SOURCE_ID] == before['state']['stocks'][BAR][SOURCE_ID]
+            manager_document_start = manager.page.evaluate('performance.timeOrigin')
 
             receiver = Tablet(browser, server, report, RECEIVER)
             tablets.append(receiver)
@@ -244,6 +245,11 @@ def check(output, capture=True):
             done = receiver.snapshot()
             assert done['state']['stocks'][BAR][SOURCE_ID] == before['state']['stocks'][BAR][SOURCE_ID] + 3
             assert done['state']['history'][-1]['actor']['id'] == RECEIVER
+            manager.page.bring_to_front()
+            manager.page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+            expect(manager.page.locator('#move-status')).to_have_attribute('data-move-id', move_id)
+            expect(manager.page.locator('#move-status')).to_have_attribute('data-status', 'done', timeout=10000)
+            assert manager.page.evaluate('performance.timeOrigin') == manager_document_start
             report['checks'].append('A reviewed multi-tablet issue has one source deduction and one receiver addition, with distinct named actors and server timestamps. Review alone has no stock effect.')
 
             manager.page.reload(wait_until='networkidle')
@@ -306,7 +312,9 @@ def check(output, capture=True):
             report['checks'].append('An intentionally lost reply leaves an explicitly uncertain command; checking its persisted result recovers the accepted move without another stock write.')
 
             manager.route('home')
-            manager.page.locator(f'[data-shift-id="{shift["id"]}"]').first.click()
+            shift_button = manager.page.locator(f'[data-shift-id="{shift["id"]}"]').first
+            shift_button.locator('xpath=ancestor::details[1]').locator('summary').first.click()
+            shift_button.click()
             manager.page.locator('#shift-handover-form [name="assigneeId"]').select_option(DEPUTY)
             manager.page.locator('#shift-handover-form [name="deputyId"]').select_option(RECEIVER)
             manager.page.locator('#shift-handover-form [name="reason"]').fill('A következő kijelölt dolgozó átveszi a műszakot.')

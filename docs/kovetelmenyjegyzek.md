@@ -1,5 +1,7 @@
 # Raktárkezelő app – követelményjegyzék és ellenőrzési nyilvántartás
 
+**Felületi próba, 2026. november 20.** Az ALAP-01, SZER-02 és MOZ-01–06 szerinti raktári kiadás, átvevői igazolás és eltérésrendezés képernyői a soron következő dolgozó feladatát emelik ki. A felhasználó a korábbi képernyőn egyszerre megjelenő információ mennyiségét kifogásolta. Az átdolgozott változat helyszíni elfogadása (NYIT-15) nyitott.
+
 **Állapot:** az egyeztetés alapján összeállított tervezési nyilvántartás. Egyetlen alábbi követelmény sincs ezzel megvalósítottnak, kipróbáltnak vagy elfogadott kész funkciónak minősítve. A helyszíni rendszerkapcsolat nincs ellenőrizve.
 
 **Cél:** az összes elfogadott működés maradjon visszakereshető a tervezés, megvalósítás és ellenőrzés során. Egy kisebb első próba nem töröl követelményt a végleges feladatkörből. A legutóbbi felhasználói kérés szerint a teljes megbeszélt működést meg kell őrizni, reálisan kidolgozni és megvalósítani; a felhasználó külön rákérdezett az r_keeper API korai vizsgálatára.

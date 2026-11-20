@@ -53,13 +53,14 @@ def bundle(entry):
 def build():
     demo = ROOT / 'demo'
     html = (demo / 'template.html').read_text(encoding='utf-8')
-    css = (demo / 'style.css').read_text(encoding='utf-8')
     script = bundle(demo / 'app.mjs')
-    css_tag = '<link rel="stylesheet" href="style.css">'
+    def inline_style(match):
+        css = (demo / match[1]).read_text(encoding='utf-8')
+        return '<style>\n'+css.replace('</style',r'<\/style')+'\n</style>'
+    html, styles = re.subn(r'<link rel="stylesheet" href="([\w-]+\.css)">', inline_style, html)
     script_tag = '<script type="module" src="app.mjs"></script>'
-    if html.count(css_tag) != 1 or html.count(script_tag) != 1:
-        raise ValueError('Expected single stylesheet and app script')
-    html = html.replace(css_tag, '<style>\n'+css.replace('</style',r'<\/style')+'\n</style>')
+    if not styles or html.count(script_tag) != 1:
+        raise ValueError('Expected local stylesheets and one app script')
     html = re.sub(r'(?m)^[ \t]*'+re.escape(script_tag)+r'\r?\n', '', html)
     html = html.replace('</body>', '<script>\n'+script.replace('</script',r'<\/script')+'\n</script>\n</body>')
     html = html.replace('<body>', '<body data-demo-build="foundations-v6">',1)

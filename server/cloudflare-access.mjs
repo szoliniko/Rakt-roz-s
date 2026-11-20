@@ -23,5 +23,21 @@ export function accessCookie(password){
   return `${COOKIE}=${value}.${sign(value,password)}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${MAX_AGE}`;
 }
 export function loginPage(error=false){
-  return `<!doctype html><html lang="hu"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Raktár – védett belépés</title><style>body{font:18px system-ui;background:#f5f2eb;color:#28342f;margin:0;display:grid;min-height:100svh;place-items:center}main{background:white;padding:36px;max-width:420px;border-radius:12px;margin:20px;border:1px solid #ddd}h1{font-size:30px;margin-top:0}p{line-height:1.5;color:#526057}label{display:block;margin-bottom:8px}input{box-sizing:border-box;width:100%;font:inherit;padding:12px;border:1px solid #84958b;border-radius:6px}button{width:100%;font:inherit;background:#245c43;color:white;border:0;border-radius:6px;padding:14px;margin-top:20px}.error{color:#a32626}</style><main><h1>Raktár</h1><p>Védett közös tesztüzem. Add meg a hozzáférési jelszót, majd válaszd ki a dolgozót.</p>${error?'<p class="error" role="alert">A jelszó nem megfelelő.</p>':''}<form method="post" action="/access"><label for="password">Hozzáférési jelszó</label><input id="password" name="password" type="password" autocomplete="current-password" required autofocus><button type="submit">Belépés</button></form></main></html>`;
+  return `<!doctype html>
+  <html lang="hu"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tordasi Raktár – belépés</title><style>
+  *{box-sizing:border-box}body{font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#f6f7f3;color:#202d26;margin:0}
+  header{background:#173e30;color:white}header div{max-width:1144px;min-height:72px;margin:auto;padding:12px clamp(16px,3vw,36px);display:flex;align-items:center;gap:12px}
+  header strong{font-size:21px;letter-spacing:-.025em}header span{border:1px solid #7f9c8c;border-radius:4px;padding:1px 7px;font-size:12px;color:#e2eadd}
+  main{background:white;width:min(32rem,calc(100% - 32px));margin:clamp(32px,10vh,110px) auto;padding:clamp(22px,5vw,38px);border:1px solid #cdd7cc;border-radius:12px}
+  h1{font-size:clamp(26px,4vw,32px);line-height:1.25;letter-spacing:-.035em;margin:0}p{color:#536458;margin:10px 0 24px}
+  label{display:block;font-weight:600;margin-bottom:7px}input,button{width:100%;font:inherit;min-height:48px;border-radius:7px}input{padding:10px 12px;border:1px solid #78897b}button{background:#21553e;color:white;border:0;padding:10px 14px;margin-top:20px;cursor:pointer;font-weight:600}button:hover{background:#163f2c}
+  :focus-visible{outline:3px solid #006e91;outline-offset:3px}.error{color:#9d2929;margin:8px 0 0}
+  </style></head><body>
+  <header><div><svg width="32" height="32" viewBox="0 0 40 40" aria-hidden="true" fill="none" stroke="#d8e8cc" stroke-width="1.8" stroke-linejoin="round"><path d="m4 14 16-9 16 9v20H4zM4 14h32M10 34V20h20v14M10 26h20M20 20v6M16 26v8M24 26v8"/></svg><strong>Tordasi Raktár</strong><span>Tesztüzem</span></div></header>
+  <main><h1>Belépés a tesztraktárba</h1><p>Add meg a közös hozzáférési jelszót. A következő képernyőn választhatsz dolgozót.</p>
+  <form method="post" action="/access"><label for="password">Hozzáférési jelszó</label>
+  <input id="password" name="password" type="password" autocomplete="current-password" required${error?' aria-invalid="true" aria-describedby="password-error"':''}>
+  ${error?'<p class="error" id="password-error" role="alert">Hibás jelszó. Írd be újra a közös hozzáférési jelszót.</p>':''}
+  <button type="submit">Tovább a dolgozóválasztáshoz</button></form></main></body></html>`;
 }
