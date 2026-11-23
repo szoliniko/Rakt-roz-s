@@ -124,6 +124,12 @@ function normalized(value) {
   return value.normalize('NFKD').replace(/\p{M}/gu, '').toLocaleLowerCase('hu').replace(/\s+/g, ' ').trim();
 }
 
+export function matchingReceipt(receipts, supplier, document) {
+  if (!supplier?.trim() || !document?.trim()) return undefined;
+  return receipts.find((receipt) => normalized(receipt.supplier) === normalized(supplier)
+    && normalized(receipt.document) === normalized(document));
+}
+
 function requireLocation(location) {
   ensure(LOCATIONS.includes(location), 'Válassz ismert készlethelyet.');
 }
@@ -164,7 +170,7 @@ function requireShiftAssignee(state, actor, location) {
 function shiftProductIds(state, location) {
   const known = new Set(state.products.filter((product) => stockAt(state, location, product.id) > 0).map((product) => product.id));
   for (const move of state.moves.filter((item) => item.status !== 'cancelled' && [item.from, item.to].includes(location))) for (const line of move.lines) known.add(line.productId);
-  for (const receipt of state.receipts) for (const line of receipt.lines) if (line.destination === location) known.add(line.productId);
+  for (const receipt of state.receipts) for (const line of receipt.lines) if (line.destination === location && line.baseQuantity > 0) known.add(line.productId);
   for (const waste of state.waste.filter((item) => item.location === location)) known.add(waste.productId);
   for (const count of state.counts.filter((item) => item.location === location)) for (const id of Object.keys(count.expected)) known.add(id);
   return state.products.filter((product) => product.countInShift === true && known.has(product.id)).map((product) => product.id);
@@ -201,7 +207,7 @@ export function convertQuantity(product, amount, unit) {
   return quantity(converted, 'Átváltott mennyiség', { integer: isDiscrete(product) });
 }
 
-export function measuredVolumeLiters(weight, reference) {
+function measuredBottleMl(weight, reference) {
   ensure(reference && typeof reference === 'object', 'Hiányoznak az ellenőrzött palackadatok; a térfogat nem számítható ki.');
   const empty = quantity(reference.emptyGrams, 'Üres palack tömege');
   const full = quantity(reference.fullGrams, 'Teli palack tömege', { positive: true });
@@ -209,7 +215,50 @@ export function measuredVolumeLiters(weight, reference) {
   quantity(weight, 'Mért tömeg');
   ensure(full > empty, 'A teli palack tömege legyen nagyobb az üres palackénál.');
   ensure(weight >= empty && weight <= full, 'A mért tömeg nincs az üres és teli mintapalack tömege között.');
-  return round(((weight - empty) / (full - empty)) * (volume / 1000));
+  return ((weight - empty) / (full - empty)) * volume;
+}
+
+export function measuredVolumeLiters(weight, reference) {
+  return round(measuredBottleMl(weight, reference) / 1000);
+}
+
+export function canMeasureBottle(product) {
+  return Boolean(product && !isDiscrete(product) && ['l','dl'].includes(product.baseUnit) && product.units?.[product.baseUnit] === 1);
+}
+
+export function bottleTrial(product, input) {
+  ensure(canMeasureBottle(product), 'Palackmérés literben vagy deciliterben nyilvántartott termékhez végezhető.');
+  ensure(input && typeof input === 'object', 'Add meg a palack adatait és a próbamérést.');
+  const bottleType = nonempty(input.bottleType, 'Palacktípus', 100);
+  const emptyGrams = quantity(input.emptyGrams, 'Üres palack tömege', {positive:true});
+  const fullGrams = quantity(input.fullGrams, 'Teli palack tömege', {positive:true});
+  const volumeMl = quantity(input.volumeMl, 'Teli térfogat', {positive:true});
+  const knownMl = quantity(input.knownMl, 'Ismert próbatérfogat', {positive:true});
+  const trialGrams = quantity(input.trialGrams, 'Próbatömeg', {positive:true});
+  const toleranceMl = quantity(input.toleranceMl, 'Elfogadható eltérés');
+  ensure(fullGrams > emptyGrams, 'A teli palack legyen nehezebb az üresnél.');
+  ensure(knownMl < volumeMl && trialGrams > emptyGrams && trialGrams < fullGrams, 'A próbához részben töltött palackot mérj, az üres és a teli állapot között.');
+  ensure(toleranceMl < volumeMl, 'A megengedett eltérés legyen kisebb a palack teljes térfogatánál.');
+  const calculatedMl = measuredBottleMl(trialGrams, {emptyGrams,fullGrams,volumeMl});
+  const errorMl = Math.abs(calculatedMl - knownMl);
+  const passes = errorMl <= toleranceMl + Number.EPSILON * Math.max(1, volumeMl) * 2;
+  return {bottleType,emptyGrams,fullGrams,volumeMl,knownMl,trialGrams,toleranceMl,calculatedMl:round(calculatedMl),errorMl:round(errorMl),passes};
+}
+
+export function bottleReferences(product) {
+  if (!canMeasureBottle(product)) return [];
+  if (product.bottleCalibrations?.length) return product.bottleCalibrations;
+  return product.bottleReference ? [{...product.bottleReference,id:'example',bottleType:'Kitalált mintapalack',example:true}] : [];
+}
+
+export function bottleCountQuantity(product, referenceId, closed, weights) {
+  const reference = bottleReferences(product).find(item => item.id === referenceId);
+  ensure(reference, 'Válaszd ki a mérlegre tett palackhoz tartozó palacktípust.');
+  quantity(closed, 'Bontatlan palackok száma', {integer:true});
+  ensure(Array.isArray(weights), 'A bontott palackok mért tömegét grammban add meg.');
+  const partialMl = weights.reduce((sum, grams) => sum + measuredBottleMl(grams, reference), 0);
+  const total = (closed * reference.volumeMl + partialMl) / (product.baseUnit === 'dl' ? 100 : 1000);
+  return convertQuantity(product, total, product.baseUnit);
 }
 
 function lineFor(state, line) {
@@ -273,6 +322,18 @@ export function transition(state, action, actor, now = new Date()) {
   const next = structuredClone(state);
 
   switch (action.type) {
+    case 'BOTTLE_CALIBRATE': {
+      requireManager(actor);
+      const product = findProduct(next, action.productId);
+      const trial = bottleTrial(product, action.trial);
+      ensure(trial.passes, 'A próbamérés eltérése meghaladja a megadott tűrést. Ellenőrizd a palackot és ismételd meg a mérést.');
+      const reference = {...trial,id:newId(next,'bottle'),verifiedAt:at,verifiedBy:{...actor}};
+      const previous = product.bottleCalibrations ?? [];
+      product.bottleCalibrations = [...previous.filter(item => normalized(item.bottleType) !== normalized(trial.bottleType)),reference];
+      recordHistory(next, actor, action.type, at, `Palackmérés ellenőrizve: ${product.name} · ${trial.bottleType}.`, [], undefined,
+        {productId:product.id,bottleCalibration:reference});
+      break;
+    }
     case 'SHIFT_OPEN': {
       requireLocation(action.location);
       ensure(!WAREHOUSES.includes(action.location), 'Műszakot a pultnál indíts; a raktárban szükség szerinti leltár készül.');
@@ -345,20 +406,29 @@ export function transition(state, action, actor, now = new Date()) {
       requireManager(actor);
       const supplier = nonempty(action.supplier, 'Beszállító', 100);
       const document = nonempty(action.document, 'Szállítólevél száma', 100);
-      ensure(!next.receipts.some((receipt) => normalized(receipt.supplier) === normalized(supplier)
-        && normalized(receipt.document) === normalized(document)), 'Ezt a szállítólevelet ennél a beszállítónál már bevételezted a bemutatóban.');
+      ensure(!matchingReceipt(next.receipts, supplier, document), 'Ezt a szállítólevelet ennél a beszállítónál már bevételezted. Ellenőrizd az előzményekben.');
       requireLines(action.lines);
       const lines = action.lines.map((line) => {
-        const converted = lineFor(next, line);
+        ensure(line && typeof line === 'object', 'Hiányzik a szállítólevél tétele.');
+        // Older clients supplied the verified quantity only. Their documents stay valid.
+        const documentQuantity = Object.hasOwn(line, 'documentQuantity') ? line.documentQuantity : line.quantity;
+        const documented = lineFor(next, { ...line, quantity: documentQuantity });
+        const baseQuantity = convertQuantity(findProduct(next, line.productId), line.quantity, line.unit);
         requireLocation(line.destination);
-        ensure(line.checked === true, 'Minden sornál jelöld, hogy a terméket és a tényleges mennyiséget ellenőrizted.');
-        return { ...converted, destination: line.destination, checked: true };
+        ensure(line.checked === true, 'Minden sornál jelöld, hogy ellenőrizted a terméket, az egységet és a két mennyiséget.');
+        const entryMethod = line.entryMethod ?? 'manual';
+        ensure(['manual', 'import-reviewed'].includes(entryMethod), 'A tétel bevitelének módja ismeretlen.');
+        return { ...documented, quantity: line.quantity, baseQuantity, documentQuantity,
+          documentBaseQuantity: documented.baseQuantity, destination: line.destination, checked: true, entryMethod };
       });
-      requireMoving(next, lines.map((line) => line.destination));
-      const changes = applyChanges(next, lines.map((line) => ({ location: line.destination, productId: line.productId, delta: line.baseQuantity })));
+      const received = lines.filter((line) => line.baseQuantity > 0);
+      requireMoving(next, received.map((line) => line.destination));
+      const changes = applyChanges(next, received.map((line) => ({ location: line.destination, productId: line.productId, delta: line.baseQuantity })));
       const receipt = { id: newId(next, 'receipt'), status: 'done', supplier, document, lines, createdAt: at, createdBy: { ...actor } };
       next.receipts.push(receipt);
-      recordHistory(next, actor, action.type, at, `Bevételezés: ${supplier}, ${document}.`, changes);
+      const differences = lines.filter((line) => line.documentBaseQuantity !== line.baseQuantity);
+      const note = differences.length ? ` ${differences.length} sor mennyiségi eltéréssel.` : '';
+      recordHistory(next, actor, action.type, at, `Bevételezés: ${supplier}, ${document}.${note}`, changes, undefined, { receiptId: receipt.id });
       break;
     }
     case 'ADD_PRODUCT': {

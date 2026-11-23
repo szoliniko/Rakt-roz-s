@@ -5,7 +5,7 @@ import json
 import shutil
 import tempfile
 from playwright.sync_api import sync_playwright, expect
-from check_foundations_app import TestServer
+from check_foundations_app import TestServer, check_stock_pages
 
 ROOT=Path(__file__).resolve().parents[1]
 CSP="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'"
@@ -50,6 +50,7 @@ def main():
             page.on('request',lambda req:api_requests.append(req.url) if '/api/' in req.url else None)
             page.goto(server.url+'/demo/raktar-bemutato-v6.html')
             login(page)
+            check_stock_pages(page)
             expect(page.locator('#connection-status')).to_contain_text('Helyi tesztüzem')
             expect(page.locator('#connection-status')).to_contain_text('mentés ebben a böngészőben')
             move_id=issue(page)

@@ -99,21 +99,45 @@ class Preview:
         self.frame.locator(f'[name="quantity-{index}"]').fill(str(quantity))
         self.frame.locator(f'[name="unit-{index}"]').select_option(unit)
         if destination:
+            self.frame.locator(f'[name="documentQuantity-{index}"]').fill(str(quantity))
             self.frame.locator(f'[name="destination-{index}"]').select_option(destination)
             self.frame.locator(f'[name="checked-{index}"]').check()
 
     def stock(self, location):
         self.route('stock')
         self.frame.locator('#stock-location').select_option(location)
+        search = self.frame.locator('#stock-search')
+        category = self.frame.locator('#stock-category')
+        if search.count() and search.input_value():
+            search.fill('')
+        if category.count() and category.input_value():
+            category.select_option('')
+        previous = self.frame.locator('[data-stock-page="-1"]')
+        while previous.is_visible():
+            previous.click()
         rows = self.frame.locator('#stock-table tbody tr[data-product-id]')
-        assert rows.count() >= 6, 'Shared product catalog missing from stock view.'
+        next_page = self.frame.locator('[data-stock-page="1"]')
         values = {}
-        for row in rows.all():
-            cell = row.locator('[data-quantity]')
-            value = float(cell.get_attribute('data-quantity'))
-            shown = re.search(r'-?\d+(?:[,.]\d+)?', cell.inner_text())
-            assert shown and float(shown.group().replace(',', '.')) == value, cell.inner_text()
-            values[row.get_attribute('data-product-id')] = value
+        while True:
+            page_rows = rows.evaluate_all('''rows => rows.map(row => {
+                const cell = row.querySelector('[data-quantity]');
+                return [row.dataset.productId, cell.dataset.quantity, cell.innerText];
+            })''')
+            if next_page.count():
+                assert 1 <= len(page_rows) <= 20
+            for product, quantity, shown in page_rows:
+                value = float(quantity)
+                display = ''.join(shown.split()).replace(',', '.')
+                assert float(display) == value, (product, shown, quantity)
+                assert product not in values, f'Duplicate stock row: {product}'
+                values[product] = value
+            if not next_page.is_visible():
+                break
+            next_page.click()
+        assert len(values) >= 6, 'Shared product catalog missing from stock view.'
+        if next_page.count():
+            total = int(self.frame.locator('#stock-range').inner_text().split('/')[-1].strip())
+            assert len(values) == total, (len(values), total)
         return values
 
     def expect_stock(self, location, expected):
@@ -124,7 +148,11 @@ class Preview:
 
     def open_record(self, kind, record_id):
         self.route('home')
-        self.frame.locator(f'#app [data-{kind}-id="{record_id}"]').first.click()
+        button = self.frame.locator(f'#app [data-{kind}-id="{record_id}"]').first
+        disclosure = button.locator('xpath=ancestor::details[1]')
+        if disclosure.count() and disclosure.get_attribute('open') is None:
+            disclosure.locator('summary').first.click()
+        button.click()
 
     def status(self, kind, expected):
         status = self.frame.locator(f'#{kind}-status')
@@ -431,7 +459,7 @@ def invalid_inputs_and_partial_transfer(preview, report):
     preview.frame.locator('#receipt-form [name="document"]').fill('DUPLICATE-1')
     preview.fill_line(0, 'water', 1, destination=SOURCE)
     preview.submit('#receipt-form')
-    assert preview.frame.locator('#feedback.error').is_visible()
+    assert preview.frame.locator('#receipt-duplicate').is_visible()
     preview.expect_stock(SOURCE, warehouse)
     assert len(preview.history()) == 1
 

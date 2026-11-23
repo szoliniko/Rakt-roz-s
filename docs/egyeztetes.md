@@ -1,5 +1,9 @@
 # Raktárkezelő felület – egyeztetési jegyzet
 
+**2026. november 23.** A pultos számolása és a raktárfelelős döntése külön lépést kapott. A bevételezésben a szállítólevél és a tényleges átvétel soronként összevethető. Az egyes szerepek teendőit, a palackmintán végzett ellenőrzést, a helyi tesztek eredményét és a még szükséges dolgozói, mérleges és dokumentumos próbát a [műszakzárási és átvételi lap](muszakzaras-es-atvetel.md) rögzíti.
+
+**2026. november 20.** A két szerep együttes kipróbálásakor a felhasználót elsősorban az zavarta, hogy egyszerre túl sok mindent látott. A tesztfelület ezért a dolgozó következő teendőjét emeli ki. A részletes összesítések és előzmények kérésre nyithatók meg. Egy eszközön a következő dolgozó saját PIN-kódjával visszatérhet ugyanahhoz az átadáshoz. Az új felület használhatóságáról még várunk felhasználói visszajelzést.
+
 Állapot: a kiküldött üzleti kérdések megválaszolva, az egyeztetett döntések rögzítve. A technikai feltárás és a megvalósítás még hátravan.
 
 ## A felhasználó által megadott keretek
@@ -22,6 +26,8 @@
 - **Visszavét:** a kiadott, megmaradt áru belső visszamozgatása a raktárba, az átvevő igazolásával. Ez nem azonos a beszállítónak történő visszaküldéssel.
 
 ## Ellenőrzött környezeti tények
+
+- **2026. november 12., hosztolás:** a felhasználó a teljes szerveres alkalmazás működő webcímét, tartós adatbázisát, védett hozzáférését, mentését és újraindítás utáni adatmegőrzését kérte. A közvetlen Cloudflare/Wrangler hozzáférést külön engedélyezte. A [Cloudflare-tesztüzem](cloudflare-hosztolas.md) telepítve és külső címen ellenőrizve; a tesztadatok és éles StoreHouse-kapcsolat közötti határ változatlan.
 
 - A projekt tárolójában a készségek letöltése előtt nem volt alkalmazáskód.
 - A digitalizált forrás: `/workspace/documents/rkeeper/Rkeeper_digitalis_atirat.md`.

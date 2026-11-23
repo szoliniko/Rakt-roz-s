@@ -1,0 +1,74 @@
+/* Shared tablet chrome. The worker's active task keeps the main surface. */
+:root {
+  --page: #f6f7f3;
+  --ink: #202d26;
+  --green: #21553e;
+  --line: #cdd7cc;
+  --mast: #173e30;
+  --content: 1144px;
+  --gutter: clamp(1rem, 3vw, 2.25rem);
+}
+body { min-height: 100vh; display: flex; flex-direction: column; }
+main { width: 100%; max-width: var(--content); padding: clamp(1.5rem, 3.6vw, 3rem) var(--gutter); flex: 1; }
+.site-header { display: block; padding: 0; background: var(--mast); color: white; }
+.masthead-inner {
+  max-width: var(--content); margin: auto; padding: .7rem var(--gutter);
+  min-height: 72px; display: flex; align-items: center; gap: .85rem;
+}
+.wordmark { display: inline-flex; align-items: center; gap: .65rem; color: white; font-size: 1.32rem; letter-spacing: -.025em; min-height: 48px; }
+.wordmark svg { flex-shrink: 0; color: #d8e8cc; }
+.wordmark:hover { color: #d8e8cc; }
+.mode-label { color: #e2eadd; border: 1px solid #7f9c8c; border-radius: 4px; padding: .08rem .45rem; font-size: .76rem; font-weight: 600; }
+.session { min-width: 0; margin-left: auto; display: flex; flex-direction: row; align-items: center; gap: 1.25rem; text-align: right; }
+.session-who { display: grid; line-height: 1.3; gap: .13rem; }
+.session-who strong { font-size: .95rem; overflow-wrap: anywhere; }
+.session-who span { font-size: .8rem; color: #d6e5d9; }
+.session-lock { color: #f0f6ef; font-size: .84rem; line-height: 1.25; padding: .4rem .8rem; min-height: 44px; border: 1px solid #728f7f; border-radius: 7px; text-decoration: none; }
+.session-lock:hover { color: white; background: #315945; }
+.site-header :focus-visible { outline-color: #c4ebe5; }
+.navigation { padding: 0 max(var(--gutter), calc((100vw - var(--content)) / 2 + var(--gutter))); gap: .3rem; }
+.navigation button { min-height: 48px; padding: .68rem 1.12rem; font-size: .94rem; }
+.navigation button[aria-current="page"] { background: #f2f6f0; }
+.page-head { margin-bottom: clamp(1rem, 2.4vw, 1.7rem); }
+.page-head h1 { margin-bottom: .35rem; font-size: clamp(1.7rem, 3.3vw, 2.4rem); letter-spacing: -.035em; }
+.page-head .lead { margin: 0; }
+.back { font-weight: 600; margin-bottom: .55rem; }
+.back::before { content: ''; display: inline-block; width: .44rem; height: .44rem; border-bottom: 2px solid; border-left: 2px solid; transform: rotate(45deg); margin: 0 .55rem .1rem .12rem; }
+.page-footer { max-width: var(--content); width: 100%; margin: auto; padding: 1rem var(--gutter) 1.5rem; color: var(--muted); border-top: 1px solid var(--line); }
+.page-footer p { font-size: .8rem; line-height: 1.45; margin: 0; max-width: none; }
+.page-footer .connection-status { border: 0; padding: 0; margin: 0 0 .15rem; font-size: .8rem; gap: .25rem 1rem; }
+.page-footer .connection-status span { flex-basis: auto; }
+.login-layout { max-width: 32rem; margin: clamp(.5rem, 4.5vh, 3.5rem) auto; }
+.login-panel { padding: clamp(1.35rem, 4vw, 2.4rem); margin: 0; }
+.login-panel .page-head { margin-bottom: 1.75rem; }
+.login-panel .page-head h1 { font-size: clamp(1.7rem, 3vw, 2rem); }
+.login-panel .field { margin: 0 0 1.1rem; }
+.login-panel .button { width: 100%; }
+.login-pin { font-size: .87rem; color: var(--muted); margin: -.55rem 0 1.5rem; }
+.login-pin strong { color: var(--ink); letter-spacing: .09em; font-variant-numeric: tabular-nums; }
+.login-guide { margin: .65rem 0 0; padding: .5rem .25rem; border: 0; background: transparent; }
+.login-guide summary { min-height: 48px; padding-block: .65rem; color: var(--green); }
+.login-guide ol { padding-left: 1.4rem; }
+.login-guide li { padding-left: .3rem; }
+.login-guide p { margin: .15rem 0 .85rem; }
+.login-tip, .login-guide li p { color: var(--muted); }
+.product-search .category-filter { border: 0; background: transparent; padding: 0; margin: -.25rem 0 .7rem; }
+.category-filter summary { color: var(--green); font-size: .88rem; padding-block: .65rem; }
+.category-filter .field { max-width: 24rem; }
+.line-summary:empty { display: none; }
+#move-form .line-item:first-of-type { margin-top: 1rem; }
+#move-form .line-item { padding-block: 1rem; }
+#move-form .actions + .actions { padding-top: 1rem; border-top: 1px solid var(--line); }
+.field select, .field input { max-width: 100%; }
+@media (max-width: 640px) {
+  .masthead-inner { flex-wrap: wrap; gap: .25rem .7rem; min-height: 60px; }
+  .wordmark { font-size: 1.2rem; }
+  .wordmark svg { width: 28px; height: 28px; }
+  .mode-label { margin-left: auto; }
+  .session { width: 100%; justify-content: space-between; text-align: left; border-top: 1px solid #41634f; padding-top: .4rem; gap: .6rem; }
+  .session-who { align-items: start; }
+  .session-lock { flex: none; }
+  .navigation { justify-content: space-between; padding-inline: .5rem; gap: 0; }
+  .navigation button { padding-inline: .5rem; font-size: .86rem; }
+  .page-footer { padding: 1rem var(--gutter); }
+}

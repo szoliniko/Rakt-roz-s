@@ -1,5 +1,8 @@
-import { LOCATIONS, WAREHOUSES, createState, stockAt, convertQuantity, measuredVolumeLiters, transferTiming } from './model.mjs';
+import { LOCATIONS, WAREHOUSES, createState, stockAt, convertQuantity, canMeasureBottle, bottleTrial, bottleReferences, bottleCountQuantity, transferTiming } from './model.mjs';
 import { createRuntime } from './runtime.mjs';
+import { matchingReceipt } from '../src/domain/inventory.mjs';
+import { prepareReceiptRows } from './receipt-import.mjs';
+import { attachReceiptOcr } from './receipt-ocr.mjs';
 
 // All writes pass through the runtime; the server supplies identity, revision and clock.
 const app = document.querySelector('#app');
@@ -19,6 +22,7 @@ let draftError = false;
 const draftTimers = new Map();
 let stockSearch = '';
 let stockCategory = '';
+let stockPage = 0;
 let historyFilters = { search:'', location:'', status:'', date:'' };
 let state = createState();
 let actor = { id:'', name:'Nincs bejelentkezve', role: 'manager', location: 'Csárda pult' };
@@ -29,10 +33,13 @@ let drafts = {};
 let transferFilter = 'all';
 let demoClockOffset = 0;
 const lineCounts = { receipt: 1, issue: 1, return: 1 };
+let receiptImportText = '';
+let disposeReceiptOcr;
 const formTitles = { receipt: 'Áru átvétele a beszállítótól', issue: 'Áru kiadása', return: 'Visszahozott áru átvétele' };
 
 function esc(value) { return String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
-function fmt(n) { return new Intl.NumberFormat('hu-HU', { maximumFractionDigits: 3 }).format(n); }
+const quantityFormat = new Intl.NumberFormat('hu-HU', { maximumFractionDigits: 6 });
+function fmt(n) { return quantityFormat.format(n); }
 function product(id) { return state.products.find(p => p.id === id); }
 function unitLabel(unit) { return ({db:'darab',kg:'kg',l:'liter',dl:'dl'})[unit] || unit; }
 function amount(id, n) { return `${fmt(n)} ${unitLabel(product(id)?.baseUnit || '')}`; }
@@ -49,11 +56,16 @@ function field(label,name,value='',attrs='') { return `<div class="field"><label
 function select(label,name,items,current,attrs='') { return `<div class="field"><label for="f-${esc(name)}">${esc(label)}</label><select id="f-${esc(name)}" name="${esc(name)}" ${attrs}>${items.map(i => Array.isArray(i) ? option(i[0],i[1],current) : option(i,i,current)).join('')}</select></div>`; }
 function check(name,text,required=true,isChecked=false) { return `<label class="check"><input type="checkbox" name="${esc(name)}"${required?' required':''}${isChecked?' checked':''}>${esc(text)}</label>`; }
 function reason(form,label='Mit ellenőriztél, és mi indokolja a javítást?') { return `<div class="field"><label for="reason">${esc(label)}</label><textarea id="reason" name="reason" required maxlength="240">${esc(val(form,'reason'))}</textarea></div>`; }
-function heading(title,lead='') { return `${view !== 'home' ? '<button type="button" class="back" data-view="home">Vissza az áttekintéshez</button>':''}<header class="page-head"><h1 id="screen-title" tabindex="-1">${esc(title)}</h1>${lead?`<p class="lead">${esc(lead)}</p>`:''}</header>`; }
+function heading(title,lead='') { return `${session.authenticated && view !== 'home' ? '<button type="button" class="back" data-view="home">Vissza a teendőkhöz</button>':''}<header class="page-head"><h1 id="screen-title" tabindex="-1">${esc(title)}</h1>${lead?`<p class="lead">${esc(lead)}</p>`:''}</header>`; }
 function empty(title,detail) { return `<div class="empty"><strong>${esc(title)}</strong><p>${esc(detail)}</p></div>`; }
 function stateLabel(status) { return ({pending:'Visszaigazolásra vár',discrepancy:'Eltérés tisztázásra vár',done:'Lezárva',cancelled:'Visszavonva',counting:'Számolás folyamatban'})[status] || status; }
 function changeList(changes) { return changes.length ? `<ul class="history-changes">${changes.map(c=>`<li>${esc(c.location)} · ${esc(product(c.productId)?.name || c.productId)}: <strong>${amount(c.productId,c.before)} → ${amount(c.productId,c.after)}</strong></li>`).join('')}</ul>` : ''; }
-function notify(message,error=false,changes=[]) { feedback.innerHTML=`<p>${esc(message)}</p>${changeList(changes)}`; feedback.classList.toggle('error',error); feedback.setAttribute('role',error?'alert':'status'); }
+function notify(message,error=false,changes=[]) {
+  const details=changes.length?`<details><summary>Készletváltozás részletei</summary>${changeList(changes)}</details>`:'';
+  feedback.innerHTML=`<p>${esc(message)}</p>${details}`;
+  feedback.classList.toggle('error',error);
+  feedback.setAttribute('role',error?'alert':'status');
+}
 function guard(role) { return actor.role===role ? '' : `<div class="notice"><p>Ezt a feladatot a ${role==='manager'?'raktárfelelős':'kijelölt helyi átvevő'} végzi.</p>${role==='manager'?button('Raktárfelelős belépése','data-open-manager','secondary'):button('Helyi átvevő belépése',`data-open-tablet="${esc(actor.location)}"`,'secondary')}</div>`; }
 function confirmationLocation(m) { return m.kind==='return' || (m.from==='Konyha' && WAREHOUSES.includes(m.to)) ? m.from : m.to; }
 function visibleMove(m) { return actor.role==='manager' || m.from===actor.location || m.to===actor.location; }
@@ -76,33 +88,74 @@ function transferTimeContent(m,detail=false) {
   if(m.receivedAt&&new Date(m.receivedAt)>=new Date(m.dueAt))out+=`<span>Az igazolás a 30 perces határidő után érkezett.</span>`;
   return out;
 }
-function nextStep(m) {
-  if(m.status==='discrepancy')return 'Következő lépés: a raktárfelelős tisztázza a különbözetet az átvevővel.';
-  const place=confirmationLocation(m);
-  const shift=activeShift(place);
-  return `Következő lépés: ${shift?.assigneeName||`${place} kijelölt átvevője`} ${m.kind==='return'?'igazolja a visszaadott mennyiséget':'ellenőrzi és igazolja a mennyiséget'}.`;
+function moveWork(m) {
+  const access=moveReceiptAccess(m);
+  const manager=actor.role==='manager';
+  if(access.counting)return {mine:false, note:`${access.counting.location} területén számolás folyik. Az átadást a számolás leadása után lehet folytatni.`};
+  if(m.status==='discrepancy')return {mine:manager, note:manager?'Te következel raktárfelelősként. Egyeztesd a különbözetet az átvevővel.':'A különbözetet a raktárfelelős tisztázza az átvevővel.'};
+  if(access.needsShift)return {mine:false, note:`${access.place} átvevője műszaknyitás után igazolhat.`};
+  if(access.canConfirm)return {mine:true, note:m.kind==='return'?'Te következel. Ellenőrizd a visszaadott mennyiséget.':'Te következel. Ellenőrizd az átadott mennyiséget.'};
+  const who=access.shift?.assigneeName||`${access.place} kijelölt átvevője`;
+  return {mine:false, note:`${who} igazolására vár.`};
 }
+function nextStep(m) { return moveWork(m).note; }
+
 function transferRow(m) {
-  const timing=transferTiming(m,appNow());
-  const canConfirm=actor.role==='receiver'&&actor.location===confirmationLocation(m)&&m.status==='pending';
-  const action=canConfirm?'Ellenőrzöm és igazolom':m.status==='discrepancy'&&actor.role==='manager'?'Eltérés tisztázása':'Átadás megnyitása';
-  return `<li class="transfer-row${timing.overdue?' is-overdue':''}" data-transfer-id="${m.id}"><div class="transfer-content"><h3>${esc(moveReference(m))} · ${m.kind==='return'?'Visszavét':'Kiadás'}</h3><p class="transfer-route">${esc(m.from)} → ${esc(m.to)}</p><p class="transfer-items">${m.lines.map(l=>`${esc(lineName(l))}: ${fmt(l.quantity)} ${esc(unitLabel(l.unit))}${m.status==='discrepancy'?` (tisztázandó: ${lineAmount(l,l.pending)})`:''}`).join(' · ')}</p><div class="transfer-time" data-transfer-timing="${m.id}">${transferTimeContent(m)}</div><p class="next-step">${esc(nextStep(m))}</p></div>${button(action,`data-move-id="${m.id}"`,canConfirm?'primary':'secondary')}</li>`;
+  const work=moveWork(m);
+  const action=work.mine?(m.status==='discrepancy'?'Eltérés tisztázása':'Ellenőrzöm és igazolom'):'Megnézem';
+  const itemText=m.lines.map(l=>{
+    const p=l.productSnapshot||product(l.productId);
+    return `${esc(p?.name||l.productId)}: ${fmt(l.quantity)} ${esc(unitLabel(l.unit))}${m.status==='discrepancy'&&l.pending?` (eltérés: ${lineAmount(l,l.pending)})`:''}`;
+  }).join(' · ');
+  return `<li class="transfer-row${transferTiming(m,appNow()).overdue?' is-overdue':''}" data-transfer-id="${esc(m.id)}">
+    <div class="transfer-content"><h3>${esc(moveReference(m))} · ${m.kind==='return'?'Visszavét':'Kiadás'}</h3>
+      <p class="transfer-route">${esc(m.from)} → ${esc(m.to)}</p><p class="transfer-items">${itemText}</p>
+      <div class="transfer-time" data-transfer-timing="${esc(m.id)}">${transferTimeContent(m)}</div>
+      <p class="next-step">${esc(work.note)}</p></div>
+    ${button(action,`data-move-id="${esc(m.id)}"`,work.mine?'primary':'secondary')}</li>`;
 }
 function transferGroups() {
   const all=openMoves();
-  const moves=all.filter(m=>transferFilter==='all'||(transferFilter==='overdue'?transferTiming(m,appNow()).overdue:m.status==='discrepancy'));
-  if(!moves.length)return empty(all.length?'Ebben a szűrésben nincs átadás.':'Nincs nyitott átadás.',all.length?'Az összes nyitott ügyhöz válaszd a „Minden nyitott” szűrőt.':actor.role==='manager'?'Indíts kiadást a jobb oldali feladatokból. Az ügy itt marad, amíg az átvételt igazolják és az esetleges eltérést rendezitek.':'Az ide tartozó új átadások itt jelennek meg. Minden szállítmányt külön tudsz majd ellenőrizni.');
+  const moves=all.filter(m=>transferFilter==='all'||(transferFilter==='mine'&&moveWork(m).mine)||(transferFilter==='overdue'&&transferTiming(m,appNow()).overdue)||(transferFilter==='discrepancy'&&m.status==='discrepancy'));
+  if(!moves.length)return `<p class="dash-empty">${all.length?'Nincs a szűrésnek megfelelő átadás.':'Nincs nyitott átadás.'}</p>`;
   const groups=new Map();
   for(const m of moves){const place=confirmationLocation(m);if(!groups.has(place))groups.set(place,[]);groups.get(place).push(m);}
   const sorted=[...groups].map(([place,rows])=>[place,rows.sort((a,b)=>new Date(a.createdAt)-new Date(b.createdAt))]);
   sorted.sort((a,b)=>Number(b[1].some(m=>transferTiming(m,appNow()).overdue))-Number(a[1].some(m=>transferTiming(m,appNow()).overdue))||new Date(a[1][0].createdAt)-new Date(b[1][0].createdAt));
-  return sorted.map(([place,rows])=>`<section class="transfer-group" data-place="${esc(place)}"><header><h3>${esc(place)}</h3><span>${rows.length} nyitott ügy${transferFilter==='all'?'':' a szűrésben'} · legrégebbi elöl</span></header><ul>${rows.map(transferRow).join('')}</ul></section>`).join('');
+  return sorted.map(([place,rows])=>`<section class="transfer-group" data-place="${esc(place)}"><header><h3>${esc(place)}</h3><span>${rows.length} átadás</span></header><ul>${rows.map(transferRow).join('')}</ul></section>`).join('');
 }
-function pendingTasks() {
-  const rows=[];
-  for(const w of state.waste.filter(w=>w.status!=='done'&&(actor.role==='manager'||w.location===actor.location))) rows.push(`<li><strong>Selejtjelentés · ${esc(w.location)}</strong><p>${esc(productLabel(product(w.productId)))} · ${amount(w.productId,w.baseQuantity)} · raktárfelelősi ellenőrzésre vár</p>${button('Megnyitom',`data-waste-id="${w.id}"`,'secondary')}</li>`);
-  for(const c of state.counts.filter(c=>!['done','cancelled'].includes(c.status)&&(actor.role==='manager'||c.location===actor.location))) rows.push(`<li><strong>${c.kind==='shift'?'Műszakzárás':'Leltár'} · ${esc(c.location)}</strong><p>${c.status==='counting'?'A számolást még nem adták le. Itt az árumozgás szünetel.':'A számolás raktárfelelősi ellenőrzésre vár.'}</p>${button('Megnyitom',`data-count-id="${c.id}"`,'secondary')}</li>`);
-  return rows.length?`<ul class="record-list">${rows.join('')}</ul>`:empty('Nincs további folyamatban lévő ügy.','A bejelentett selejt és az elkezdett számolás itt lesz visszanyitható.');
+
+function countWork(c) {
+  const manager=actor.role==='manager';
+  if(c.status==='counting'){
+    if(c.kind!=='shift')return {mine:manager,note:manager?'Folytasd a raktári leltárt.':'A raktárfelelős számol.'};
+    const shift=state.shifts?.find(s=>s.id===c.shiftId);
+    const mine=!manager&&actor.location===c.location&&(!shift||[shift.assigneeId,shift.deputyId].includes(actor.id));
+    return {mine,note:mine?'Add le a megszámolt mennyiségeket.':`${shift?.assigneeName||c.location+' átvevője'} végzi a számolást.`};
+  }
+  if(!manager)return {mine:false,note:'A raktárfelelős ellenőrzésére vár.'};
+  const blockedByMove=openMoves().some(m=>[m.from,m.to].includes(c.location));
+  const blockedByWaste=state.waste.some(w=>w.location===c.location&&w.status==='pending');
+  const blockedByCount=state.counts.slice(0,state.counts.indexOf(c)).some(other=>other.location===c.location&&other.status==='pending');
+  if(blockedByMove)return {mine:false,note:'Az ellenőrzés előtt rendezni kell a hely nyitott átadásait.'};
+  if(blockedByWaste)return {mine:false,note:'Előbb ellenőrizd a hely függő selejtjelentését.'};
+  if(blockedByCount)return {mine:false,note:'Előbb a hely korábbi elszámolását kell lezárni.'};
+  if(state.counts.some(other=>other.location===c.location&&other.status==='counting'))return {mine:false,note:'A helyen folyó számolás leadására vár.'};
+  return {mine:true,note:'Ellenőrizd a leadott mennyiségeket.'};
+}
+function otherWork() {
+  return otherTasks().map(item=>{
+    if(!item.kind){
+      const paused=state.counts.some(c=>c.location===item.location&&c.status==='counting');
+      const mine=actor.role==='manager'&&!paused;
+      return {item,kind:'wasteDetail',attr:'waste',label:'Selejtjelentés',action:'Selejt ellenőrzése',mine,note:paused?'A helyen folyó számolás leadására vár.':mine?'Ellenőrizd a bejelentett selejtet.':'A raktárfelelős ellenőrzi a bejelentést.'};
+    }
+    const counting=item.status==='counting';
+    return {item,kind:'countDetail',attr:'count',label:item.kind==='shift'?'Műszakelszámolás':'Leltár',action:counting?'Számolás folytatása':'Elszámolás ellenőrzése',...countWork(item)};
+  });
+}
+function pendingTasks(tasks) {
+  return `<ul class="dash-other-list">${tasks.map(({item,attr,label,action,mine,note})=>`<li><div><strong>${esc(label)} · ${esc(item.location)}</strong><p>${attr==='waste'?`${esc(product(item.productId)?.name||item.productId)} · ${amount(item.productId,item.baseQuantity)}. `:''}${esc(note)}</p></div>${button(mine?action:'Megnézem',`data-${attr}-id="${esc(item.id)}"`,'secondary')}</li>`).join('')}</ul>`;
 }
 function dashboardValues() {
   const moves=openMoves();
@@ -113,19 +166,95 @@ function draftSummary() {
   if(!saved.length)return '';
   return `<details class="draft-list"><summary>Saját piszkozatok (${saved.length})</summary><p>A piszkozat még nem véglegesített készletművelet.</p><ul class="record-list">${saved.map(([key,d])=>`<li><strong>${esc(({receipt:'Bevételezés',issue:'Kiadás',return:'Visszavét',move:'Átadás igazolása vagy rendezése',count:'Leltár indítása',countDetail:'Számolás',waste:'Selejtjelentés',shifts:'Műszak indítása',shiftDetail:'Műszak átadása'})[d._view]||'Folyamatban lévő bevitel')}</strong>${savedDrafts[key]?.savedAt?`<p class="small muted">Mentve: ${timeTag(savedDrafts[key].savedAt,true)}</p>`:''}${button('Folytatom',`data-draft-key="${esc(key)}"`,'secondary')}</li>`).join('')}</ul></details>`;
 }
+function homeFocus(moves,tasks) {
+  const manager=actor.role==='manager';
+  const ownMoves=moves.filter(m=>moveWork(m).mine).sort((a,b)=>new Date(a.createdAt)-new Date(b.createdAt));
+  const ownOther=tasks.filter(task=>task.mine);
+  const total=ownMoves.length+ownOther.length;
+  const more=total>1?` További saját ügy: ${total-1}.`:'';
+  if(ownMoves.length){
+    const m=ownMoves[0];
+    return {title:m.status==='discrepancy'?'Tisztázd az átadási eltérést':m.kind==='return'?'Igazold a visszaadott árut':'Igazold az átadott árut',
+      detail:`${moveReference(m)} · ${m.from} → ${m.to} · ${m.lines.length} tétel.${more}`,
+      label:m.status==='discrepancy'?'Eltérés tisztázása':'Mennyiség ellenőrzése',kind:'move',id:m.id};
+  }
+  if(ownOther.length){
+    const {item,label,action,kind,note}=ownOther[0];
+    if(kind==='countDetail'&&item.kind==='shift'&&item.status==='counting'){
+      const ids=Object.keys(item.expected),draft=drafts[`count-${item.id}`]||{};
+      const remaining=ids.filter(id=>countEntryProblem(draft[`actual-${id}`],id)).length;
+      return {title:'Fejezd be a műszak számolását',detail:`${item.location} · ${remaining} hátralévő tétel. Összesen ${ids.length} termék.${more}`,label:'Számolás folytatása',kind,id:item.id};
+    }
+    if(kind==='countDetail'&&item.status==='pending'&&manager){
+      const differences=Object.entries(item.expected).filter(([id,n])=>countDelta(item.actual[id],n)!==0).length;
+      return {title:item.kind==='shift'?'Ellenőrizd a műszak elszámolását':'Ellenőrizd a leltárt',detail:`${item.location} · ${differences} eltérő tétel.${more}`,label:differences?'Eltérések áttekintése':'Elszámolás ellenőrzése',kind,id:item.id};
+    }
+    return {title:action,detail:`${item.location} · ${label}. ${note}${more}`,label:'Ügy megnyitása',kind,id:item.id};
+  }
+  const bar=!manager&&!WAREHOUSES.includes(actor.location);
+  const shift=bar&&activeShift();
+  if(bar&&!shift&&state.policy?.requireShift){
+    const local=moves.filter(m=>m.status==='pending'&&confirmationLocation(m)===actor.location);
+    return {title:'Nyisd meg a pult műszakját',detail:local.length?`${local.length} átadás vár igazolásra a műszak megnyitása után.`:'A műszak megnyitásával te leszel a kijelölt átvevő.',label:'Műszak indítása',view:'shifts'};
+  }
+  const waiting=moves.length+tasks.length;
+  const detail=waiting?`${waiting} nyitott ügy van. A következő lépés ${waiting===1?'az ügynél':'az egyes ügyeknél'} látható.`:'Nincs nyitott átadás, selejtjelentés vagy számolás.';
+  if(manager)return {title:'Nincs rád váró ellenőrzés',detail:waiting&&moves.every(m=>m.status==='pending')&&!tasks.length?`${moves.length} átadás vár a helyi átvevők igazolására.`:detail,label:'Áru kiadása',view:'issue'};
+  if(shift){
+    const own=[shift.assigneeId,shift.deputyId].includes(actor.id);
+    return {title:own?'Nincs rád váró igazolás':'Másik dolgozó a kijelölt átvevő',detail:own?detail:`A műszak átvevője: ${shift.assigneeName||shift.assigneeId}.`,label:'Műszak megnyitása',kind:'shiftDetail',id:shift.id};
+  }
+  return {title:'Nincs rád váró igazolás',detail,label:'Készlet megnyitása',view:'stock'};
+}
+function dashboardIcon(name) {
+  const strokes={
+    issue:'M3 8h11M10 4l4 4-4 4M3 15v5h17v-9',
+    receipt:'M3 13v7h18v-7M12 3v11m-5-5 5 5 5-5',
+    return:'M4 9h11a5 5 0 0 1 0 10h-3M9 4 4 9l5 5',
+    shifts:'M4 20v-2a4 4 0 0 1 4-4h3a4 4 0 0 1 4 4v2M9.5 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7M17 5a3 3 0 0 1 0 6m1 4a4 4 0 0 1 3 4',
+    count:'M8 4H5v17h14V4h-3M8 3h8v4H8zM8 12h2m3 0h3m-8 4h2m3 0h3',
+    waste:'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13m-8 4v5m4-5v5',
+    arrow:'M4 12h15m-6-6 6 6-6 6'
+  };
+  return `<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${strokes[name]}"/></svg>`;
+}
 function homeView() {
-  const items=actor.role==='manager' ? [
-    ['receipt','Áru érkezett a beszállítótól','Ellenőrzöm és rögzítem, mit vettünk át, hová kerül.'],
-    ['issue','Árut adok ki','Megadom, honnan, hová és mennyi árut adok át.'],
-    ['return','Visszahozott árut veszek át','Rögzítem a visszakerülő bontatlan és bontott mennyiséget.'],
-    ['count','Raktári leltárt indítok','Kiválasztom a helyet és a megszámolandó termékeket.'],
-    ['shifts','Műszakok és átvevők','Megadom, melyik pult működik és ki felel érte.'],
-  ] : [
-    ...(!WAREHOUSES.includes(actor.location)?[['shifts','Műszak indítása vagy átadása','Saját névvel átveszem a pult folyamatban lévő ügyeit.'],['count','Lezárom a műszakot','Megszámolom a maradékot, és leadom az elszámolást.']]:[]),
-    ['waste','Selejtet jelzek','Feljegyzem, mi tört el, ömlött ki vagy vált használhatatlanná.'],
+  const manager=actor.role==='manager';
+  const bar=!WAREHOUSES.includes(actor.location);
+  const moves=openMoves(),tasks=otherWork();
+  if(moves.length<2)transferFilter='all';
+  const focus=homeFocus(moves,tasks);
+  const shift=bar&&!manager?activeShift():null;
+  const shiftMine=shift&&[shift.assigneeId,shift.deputyId].includes(actor.id);
+  const actions=manager?[['issue','Áru kiadása'],['receipt','Bevételezés'],['return','Visszavét'],['count','Leltár indítása'],['shifts','Műszakok']]:[
+    ...(bar&&focus.kind!=='shiftDetail'?[['shifts','Műszak kezelése']]:[]),
+    ...(bar&&shiftMine&&shift.status==='open'?[['count','Műszakzárás']]:[]),
+    ...(!state.counts.some(c=>c.location===actor.location&&c.status==='counting')&&(!bar||!state.policy?.requireShift||shiftMine)?[['waste','Selejt jelentése']]:[])
   ];
+  const actionDescriptions={issue:'Raktárból a pulthoz',receipt:'Szállítólevél alapján',return:'A pultból a raktárba',count:manager?'Készlet megszámolása':'A pult megszámolása',shifts:'Dolgozók és átvevők',waste:'Törés vagy megromlott áru'};
+  const otherActions=actions.filter(([key])=>key!==focus.view);
   const values=dashboardValues();
-  return heading(actor.role==='manager'?'Napi áttekintés':`${actor.location} áttekintése`,actor.role==='manager'?'Lásd, hol várnak visszaigazolásra, és melyik ügyben kell továbblépni.':'A helyedhez tartozó átadások, ellenőrzések és napi feladatok.')+draftSummary()+`<div id="dashboard-metrics" class="dashboard-metrics" aria-label="Nyitott ügyek összesítése">${[['pending','Igazolásra vár','átadás'],['overdue','Ebből késik','30 percen túl'],['discrepancy','Eltérés tisztázandó','raktárfelelősi feladat'],['other','További ügy','selejt vagy számolás']].map(([key,label,hint])=>`<div class="metric ${key==='overdue'&&values[key]?'has-overdue':''}" data-metric="${key}" data-value="${values[key]}"><span>${label}</span><strong>${values[key]}</strong><small>${hint}</small></div>`).join('')}</div><div class="dashboard-layout"><section class="dashboard-work"><div class="section-heading"><h2>Nyitott átadások</h2><span>Helyenként, külön bizonylatokkal</span></div><div class="transfer-filters" role="group" aria-label="Átadások szűrése">${[['all','Minden nyitott'],['overdue','Késő igazolások'],['discrepancy','Eltérések']].map(([key,label])=>button(label,`data-transfer-filter="${key}" aria-pressed="${transferFilter===key}"`,'filter')).join('')}</div><p class="muted small queue-explanation">Minden kiadást külön kell igazolni. A piros jelzés 30 perc után jelenik meg; az áru ettől még nem lesz átvettnek jelölve.</p><div id="transfer-groups">${transferGroups()}</div><section class="other-tasks"><h2>Műszakok elszámolása</h2>${shiftSummary()}</section><section class="other-tasks"><h2>Selejt és számolás</h2>${pendingTasks()}</section></section><aside class="dashboard-actions" aria-label="Napi feladatok"><h2>Új feladat</h2><ul class="task-list">${items.map(([target,title,desc])=>`<li><button type="button" class="task-button" data-view="${target}"><strong>${title}</strong><span>${desc}</span></button></li>`).join('')}</ul><div class="dashboard-guide"><h3>Ki következik?</h3><p>Az átadásoknál látod, melyik helynek kell igazolnia. Ha kevesebb áru érkezett, a raktárfelelős tisztázza a különbözetet.</p><p>A késő ügy marad a listán akkor is, ha közben újabb kiadást indítasz ugyanoda.</p></div></aside></div>`;
+  const shifts=(state.shifts||[]).filter(s=>s.status!=='closed'&&(manager||s.location===actor.location));
+  const date=new Intl.DateTimeFormat('hu-HU',{timeZone:'Europe/Budapest',month:'long',day:'numeric',weekday:'long'}).format(appNow());
+  const focusAttrs=focus.view?`data-view="${focus.view}"`:`data-priority-kind="${focus.kind}" data-priority-id="${esc(focus.id)}"`;
+  const filters=[['all','Mind'],['mine','Rám vár'],['overdue','Késik'],['discrepancy','Eltérés']];
+  const counts=[['pending','Igazolásra vár'],['overdue','30 percen túl'],['discrepancy','Eltérés'],['other','Selejt és számolás']];
+  return `<div class="warehouse-dashboard">
+    <header class="dash-heading"><h1 id="screen-title" tabindex="-1">${esc(manager?'Raktári teendők':actor.location+' teendői')}</h1><span>${esc(date)}</span></header>
+    <div class="dash-start"><section class="dash-focus"><div class="focus-inner"><p class="task-label">Következő lépés</p><h2>${esc(focus.title)}</h2><p>${esc(focus.detail)}</p>
+      <button type="button" class="button dash-focus-action" ${focusAttrs}>${esc(focus.label)}${dashboardIcon('arrow')}</button></div><div class="focus-photo" aria-hidden="true"></div></section>
+      ${otherActions.length?`<section class="dash-actions"><h2>További műveletek</h2><div class="dash-action-grid">${otherActions.map(([key,label])=>`<button type="button" data-view="${key}"><i>${dashboardIcon(key)}</i><span>${esc(label)}<small>${esc(actionDescriptions[key])}</small></span></button>`).join('')}</div></section>`:''}
+    </div>
+    ${draftSummary()}
+    <section class="dash-queue"${moves.length?'':' hidden'}><header class="dash-queue-head"><div class="dash-queue-title"><h2>Nyitott átadások <span>${moves.length}</span></h2><span class="dash-late" data-late-total${values.overdue?'':' hidden'}>${values.overdue} késik</span></div>
+      ${moves.length>1?`<div class="transfer-filters" role="group" aria-label="Átadások szűrése">${filters.map(([key,label])=>button(label,`data-transfer-filter="${key}" aria-pressed="${transferFilter===key}"`,'filter')).join('')}</div>`:''}</header>
+      <div id="transfer-groups">${transferGroups()}</div></section>
+    <div class="dash-folds">
+      ${tasks.length?`<details class="dash-fold"${!moves.length&&!tasks.some(task=>task.kind===focus.kind&&task.item.id===focus.id)?' open':''}><summary>Selejt és számolás <span>${tasks.length}</span></summary>${pendingTasks(tasks)}</details>`:''}
+      ${shifts.length?`<details class="dash-fold"><summary>Műszakok és átvevők <span>${shifts.length}</span></summary>${shiftSummary()}</details>`:''}
+      <details class="dash-fold"${moves.length||tasks.length?'':' hidden'}><summary>Ügyek összesítése</summary>
+        <div id="dashboard-metrics" class="dashboard-metrics">${counts.map(([key,label])=>`<div class="metric ${key==='overdue'&&values[key]?'has-overdue':''}" data-metric="${key}" data-value="${values[key]}"><span>${label}</span><strong>${values[key]}</strong></div>`).join('')}</div>
+      </details></div></div>`;
 }
 function moveBacklog(from,to,kind) {
   const place=confirmationLocation({from,to,kind});
@@ -139,7 +268,7 @@ function normalized(text) { return String(text||'').normalize('NFD').replace(/\p
 function productLabel(p) { return p?`${p.name}${p.sourceCode?` · ${p.sourceCode}`:' · mintatermék'} · ${unitLabel(p.baseUnit)}${p.category?` · ${p.category}`:''}`:''; }
 function lineName(line) { const p=line.productSnapshot||product(line.productId);return productLabel(p); }
 function lineAmount(line,n) { return `${fmt(n)} ${unitLabel(line.productSnapshot?.baseUnit||product(line.productId)?.baseUnit||'')}`; }
-function countAmount(count,id,n) { return `${fmt(n)} ${unitLabel(count.productSnapshots?.[id]?.baseUnit||product(id)?.baseUnit||'')}`; }
+function countAmount(count,id,n) { return `${n.toLocaleString('hu-HU',{maximumFractionDigits:6})} ${esc(unitLabel(count.productSnapshots?.[id]?.baseUnit||product(id)?.baseUnit||''))}`; }
 function matchingProducts(search='',category='',selected='') {
   const terms=normalized(search).split(/\s+/).filter(Boolean);
   const matches=state.products.filter(p=>(!category||p.category===category)&&terms.every(t=>normalized(productLabel(p)).includes(t)));
@@ -150,7 +279,11 @@ function matchingProducts(search='',category='',selected='') {
 }
 function productSearchControls(key,index,selected,target=`product-${index}`) {
   const categories=[...new Set(state.products.map(p=>p.category).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'hu'));
-  return `<div class="product-search form-grid">${field('Keresés név vagy termékkód alapján',`search-${index}`,val(key,`search-${index}`),`type="search" data-product-search="${esc(target)}" data-product-index="${esc(index)}" autocomplete="off" placeholder="Például Pepsi vagy 521"`)}${select('Termékcsoport',`category-${index}`,[['','Minden csoport'],...categories],val(key,`category-${index}`),`data-product-category="${esc(target)}" data-product-index="${esc(index)}"`)}</div><p class="small muted">A választó legfeljebb 60 találatot mutat. Névvel, kóddal vagy csoporttal szűkítheted.</p>`;
+  const category=val(key,`category-${index}`);
+  return `<div class="product-search">${field('Termék keresése',`search-${index}`,val(key,`search-${index}`),`type="search" data-product-search="${esc(target)}" data-product-index="${esc(index)}" autocomplete="off" placeholder="Név vagy termékkód"`)}
+    <details class="category-filter"${category?' open':''}><summary>Szűrés termékcsoportra</summary>
+    ${select('Termékcsoport',`category-${index}`,[['','Minden csoport'],...categories],category,`data-product-category="${esc(target)}" data-product-index="${esc(index)}"`)}
+    </details></div>`;
 }
 function refreshProductOptions(control) {
   const form=control.closest('form');
@@ -194,28 +327,79 @@ function shiftDetailView() {
   return out;
 }
 function loginView() {
-  const users=session.users;
-  return heading('Ki használja a tabletet?','Válaszd ki a saját nevedet, majd add meg a személyes PIN-kódodat.')+`<section class="panel login-panel"><form id="login-form">${select('Dolgozó','userId',[['','Válassz dolgozót'],...users.map(u=>[u.id,`${u.name} · ${u.role==='manager'?'Raktárfelelős':u.location}`])],loginSuggestion,'required')}${field('Személyes PIN-kód','pin','','type="password" inputmode="numeric" autocomplete="off" minlength="4" maxlength="12" required')}${submit('Belépek')}</form><p class="small muted login-test-note">Tesztfelhasználók. A kipróbáláshoz használható PIN: <strong>${esc(session.testPin||'1234')}</strong>. Ezek nem a kollégák valódi belépési adatai.</p></section>`;
+  const names=session.users.map(user=>[user.id,user.name]);
+  const resuming=resumeAfterLogin?.view==='move';
+  const intro=resuming?'Belépés után ugyanaz az átadás nyílik meg.':'A kiválasztott dolgozó saját feladatai nyílnak meg.';
+  return `<div class="login-layout"><div class="login-picture" aria-hidden="true"></div><div class="login-work"><section class="panel login-panel">${heading('Ki használja a tabletet?',intro)}
+    <form id="login-form">${select('Dolgozó neve','userId',[['','Válassz dolgozót'],...names],loginSuggestion,'required')}
+    ${field('Személyes PIN-kód','pin','','type="password" inputmode="numeric" autocomplete="off" minlength="4" maxlength="12" required')}
+    <p class="login-pin">A kipróbáláshoz használható PIN <strong>${esc(session.testPin||'1234')}</strong></p>
+    ${submit(resuming?'Belépés az átadáshoz':'Belépés a teendőkhöz')}</form></section>
+    <details class="login-guide"><summary>Egyedül próbálod ki mindkét szerepet?</summary>
+    <ol><li><strong>Raktárfelelős</strong><p>Megnyitja a pult műszakját, kijelöli az átvevőt, majd kiadja az árut.</p></li>
+    <li><strong>Kijelölt átvevő</strong><p>A saját nevével belép, és beírja, mennyi érkezett meg a pulthoz.</p></li></ol>
+    <p class="login-tip">A kiadás után ugyanazon az eszközön, az átadásból válthatsz dolgozót.</p></details></div></div>`;
 }
-function countReviewTable(count,actual,onlyDifferences=false) {
-  const rows=Object.entries(count.expected).filter(([id,n])=>!onlyDifferences||Math.abs(actual[id]-n)>=1e-6);
-  if(!rows.length)return '<p>A megszámolt mennyiségek egyeznek a számolás kezdeti nyilvántartásával. Nincs átvezetendő mennyiségi eltérés.</p>';
-  return `<div class="table-wrap"><table id="count-review-table"><caption>${onlyDifferences?'Ellenőrzött mennyiségi eltérések':'Leadandó megszámolt mennyiségek'}</caption><thead><tr><th>Termék</th><th>Nyilvántartás a számoláskor</th><th>Megszámolt</th><th>Eltérés</th></tr></thead><tbody>${rows.map(([id,n])=>{const delta=actual[id]-n;const p={...product(id),...(count.productSnapshots?.[id]||{})};return `<tr data-product-id="${esc(id)}"><th scope="row">${esc(productLabel(p))}</th><td>${countAmount(count,id,n)}</td><td>${countAmount(count,id,actual[id])}</td><td>${Math.abs(delta)<1e-6?'Egyezik':`${delta>0?'+':''}${countAmount(count,id,delta)}`}</td></tr>`;}).join('')}</tbody></table></div>`;
+function countDelta(actual,expected) { return Math.round((actual-expected)*1e6)/1e6; }
+function countResultTable(c,actual,rows,caption,id) {
+  return `<div class="table-wrap count-result"><table id="${id}"><caption>${esc(caption)}</caption>
+    <thead><tr><th>Termék</th><th>Számoláskor várt</th><th>Megszámolt</th><th>Eltérés</th></tr></thead>
+    <tbody>${rows.map(([id,n])=>{
+      const p=c.productSnapshots?.[id]||product(id);
+      const delta=countDelta(actual[id],n);
+      return `<tr data-product-id="${esc(id)}"><th scope="row">${esc(p?.name||id)}${p?.sourceCode?` <small>${esc(p.sourceCode)}</small>`:''}</th>
+        <td data-label="Várt">${countAmount(c,id,n)}</td><td data-label="Megszámolt">${countAmount(c,id,actual[id])}</td>
+        <td data-label="Eltérés"${delta?' class="count-delta"':''}>${delta?`${delta>0?'+':''}${countAmount(c,id,delta)}`:'Egyezik'}</td></tr>`;
+    }).join('')}</tbody></table></div>`;
+}
+function countResultOverview(c,actual) {
+  const rows=Object.entries(c.expected);
+  const differences=rows.filter(([id,n])=>countDelta(actual[id],n)!==0);
+  return `<div class="count-outcome">${differences.length
+    ?countResultTable(c,actual,differences,`${differences.length} eltérő tétel`,'count-review-table')
+    :'<p class="count-match"><strong>Minden tétel egyezik.</strong> Nincs átvezetendő mennyiségi eltérés.</p>'}
+    <details class="count-all"><summary>Összes megszámolt tétel (${rows.length})</summary>
+      ${countResultTable(c,actual,rows,'A számolás összes tétele','count-all-table')}</details></div>`;
+}
+function receiptSummaryLines(lines) {
+  return `<ul class="review-lines">${lines.map(line=>{
+    const p=line.productSnapshot||product(line.productId);
+    const documented=line.documentQuantity??line.quantity;
+    const difference=Number((line.quantity-documented).toFixed(6));
+    const unit=unitLabel(line.unit);
+    const method=line.entryMethod==='import-reviewed'?'Ellenőrzött beolvasás':'Kézi bevitel';
+    let detail=`Szállítólevélen ${fmt(documented)} ${unit} · Átvéve ${fmt(line.quantity)} ${unit}`;
+    if(difference)detail+=` · ${difference<0?'Hiányzik':'Többlet'} ${fmt(Math.abs(difference))} ${unit}`;
+    return `<li><strong>${esc(p?.name||line.productId)}${p?.sourceCode?` · ${esc(p.sourceCode)}`:''}</strong><span>${esc(detail)} · ${esc(line.destination)}</span><small>${method}</small></li>`;
+  }).join('')}</ul>`;
 }
 function actionSummary(action) {
-  let text=`<p><strong>Rögzíti:</strong> ${esc(actor.name)} · ${esc(actor.role==='manager'?'Raktárfelelős':actor.location)}</p>`;
+  let text=`<p><strong>Rögzíti:</strong> ${esc(actor.name)}</p>`;
   if(action.from)text+=`<p><strong>Áru útja:</strong> ${esc(action.from)} → ${esc(action.to)}</p>`;
   if(action.supplier)text+=`<p><strong>Beszállító:</strong> ${esc(action.supplier)} · ${esc(action.document)}</p>`;
-  if(action.lines)text+=`<ul class="review-lines">${action.lines.map(l=>`<li><strong>${esc(productLabel(product(l.productId)))}</strong><span>${fmt(l.quantity)} ${esc(unitLabel(l.unit))} = ${amount(l.productId,convertQuantity(product(l.productId),l.quantity,l.unit))}${l.destination?` → ${esc(l.destination)}`:''}</span></li>`).join('')}</ul>`;
-  if(action.received){const m=state.moves.find(x=>x.id===action.id);text+=`<p><strong>Ügy:</strong> ${m?esc(moveReference(m)):esc(action.id)}</p><ul class="review-lines">${action.received.map((n,i)=>`<li>${esc(lineName(m.lines[i]))}: <strong>${amount(m.lines[i].productId,n)}</strong></li>`).join('')}</ul>`;}
-  if(action.productId)text+=`<p><strong>Termék:</strong> ${esc(productLabel(product(action.productId)))} · ${fmt(action.quantity)} ${esc(unitLabel(action.unit))}</p>`;
+  if(action.type==='RECEIPT')text+=receiptSummaryLines(action.lines);
+  else if(action.lines)text+=`<ul class="review-lines">${action.lines.map(line=>{
+    const item=product(line.productId);
+    const base=line.unit===item.baseUnit?'':` (${amount(item.id,convertQuantity(item,line.quantity,line.unit))})`;
+    return `<li><strong>${esc(item.name)}${item.sourceCode?` · ${esc(item.sourceCode)}`:''}</strong><span>${fmt(line.quantity)} ${esc(unitLabel(line.unit))}${base}${line.destination?` → ${esc(line.destination)}`:''}</span></li>`;
+  }).join('')}</ul>`;
+  if(action.received){
+    const move=state.moves.find(item=>item.id===action.id);
+    text+=`<p>${esc(moveReference(move))} · ${esc(move.from)} → ${esc(move.to)}</p><ul class="review-lines">${action.received.map((n,i)=>{
+      const line=move.lines[i], item=line.productSnapshot||product(line.productId);
+      const remaining=line.baseQuantity-n;
+      return `<li><strong>${esc(item.name)}${item.sourceCode?` · ${esc(item.sourceCode)}`:''}</strong><span>Igazolt mennyiség: ${lineAmount(line,n)}${Math.round(remaining*1e6)>0?` · Tisztázandó: ${lineAmount(line,remaining)}`:''}</span></li>`;
+    }).join('')}</ul>`;
+  }
+  if(action.type==='BOTTLE_CALIBRATE')text+=calibrationSummary(action);
+  else if(action.productId)text+=`<p><strong>Termék:</strong> ${esc(productLabel(product(action.productId)))} · ${fmt(action.quantity)} ${esc(unitLabel(action.unit))}</p>`;
   if(action.type==='WASTE_APPROVE'){const w=state.waste.find(x=>x.id===action.id);text+=`<p>${esc(w.location)} · ${esc(productLabel(product(w.productId)))} · ${amount(w.productId,w.baseQuantity)}</p><p>${esc(w.reason)}</p>`;}
   if(action.type==='COUNT_APPROVE'||action.type==='COUNT_SUBMIT') {
     const count=state.counts.find(c=>c.id===action.id);
     const isApproval=action.type==='COUNT_APPROVE';
     text+=`<p><strong>A számolás helye:</strong> ${esc(count.location)}</p>`;
-    text+=isApproval?`<p><strong>Döntés:</strong> ${action.adjustment==='apply'?'Az alábbi kimutatott eltéréseket átvezetem a jelenlegi készlethez képest.':'További készletváltoztatás nélkül zárom le; az alábbi eltéréseket nem könyvelem újra.'}</p>`:`<p>${Object.keys(action.actual).length} termék megszámolt mennyiségét adod le. A készletet ez még nem javítja.</p>`;
-    text+=countReviewTable(count,isApproval?count.actual:action.actual,isApproval);
+    text+=isApproval?`<p><strong>Döntés:</strong> ${action.adjustment==='apply'?'A kimutatott különbözeteket hozzáadom a jelenlegi készlethez.':'Az ellenőrzést készletváltoztatás nélkül zárom le.'}</p>`:`<p>${Object.keys(action.actual).length} tételt küldesz a raktárfelelősnek. A leadáskor a készlet változatlan marad.</p>`;
+    text+=countResultOverview(count,isApproval?count.actual:action.actual);
   }
   if(action.type==='ADD_PRODUCT')text+=`<p><strong>${esc(action.name)}</strong> · ${esc(action.sourceCode||'Új teszttermék')} · ${esc(unitLabel(action.baseUnit))}</p><p>1 ${esc(action.packUnit)} = ${fmt(action.packSize)} ${esc(unitLabel(action.baseUnit))}</p>`;
   if(action.type==='COUNT_INCLUDE_PRODUCTS')text+=`<p>A számolásba felveszed: ${action.productIds.map(id=>esc(productLabel(product(id)))).join(', ')}. A nyilvántartott mennyiség külön megmarad.</p>`;
@@ -229,8 +413,18 @@ function actionSummary(action) {
   return text;
 }
 function reviewView() {
-  if(!review)return heading('Nincs ellenőrzendő művelet')+button('Vissza az áttekintéshez','data-view="home"');
-  return heading('Ellenőrzés rögzítés előtt','Még nem történt készletmódosítás. Nézd át a helyeket, a termékeket és a mennyiségeket.')+`<section id="review-panel" class="panel">${actionSummary(review.action)}<div class="actions">${button('Ellenőriztem, rögzítem','data-action="confirm-review"')}${button('Vissza a javításhoz','data-action="edit-review"','secondary')}</div></section>`;
+  if(!review)return heading('Nincs ellenőrzendő művelet')+button('Vissza a teendőkhöz','data-view="home"');
+  const steps={
+    RECEIPT:['Szállítólevél ellenőrzése','Bevételezés rögzítése'],
+    BOTTLE_CALIBRATE:['Próbamérés eredménye','Ellenőrzött palackadatok mentése'],
+    MOVE_CREATE:review.action.kind==='return'?['Visszavét ellenőrzése','Visszavét rögzítése']:['Kiadás ellenőrzése','Kiadás rögzítése'],
+    MOVE_RECEIVE:['Átvett mennyiségek ellenőrzése','Átvétel igazolása'],
+    MOVE_RESOLVE:['Eltérés rendezése','Rendezés rögzítése'],
+    COUNT_SUBMIT:['Számolás ellenőrzése','Leadom a számolást'],
+    COUNT_APPROVE:['Raktárfelelősi döntés ellenőrzése',review.action.adjustment==='apply'?'Készletjavítás véglegesítése':'Lezárás készletváltoztatás nélkül']
+  };
+  const [title,confirm]=steps[review.action.type]||['Ellenőrzés rögzítés előtt','Ellenőriztem, rögzítem'];
+  return heading(title)+`<section id="review-panel" class="panel">${actionSummary(review.action)}<div class="actions">${button(confirm,'data-action="confirm-review"')}${button('Vissza a javításhoz','data-action="edit-review"','secondary')}</div></section>`;
 }
 function lineEditor(kind,index) {
   const form=kind==='receipt'?'receipt-form':`move-${kind}`;
@@ -239,12 +433,78 @@ function lineEditor(kind,index) {
   const units=p?Object.keys(p.units):[];
   const currentUnit=val(form,`unit-${index}`,p?.baseUnit||'');
   const qty=val(form,`quantity-${index}`);
-  return `<div class="line-item" data-line="${index}"><h3>${index+1}. termék</h3>${productSearchControls(form,index,id)}<div class="line-grid">${select('Termék',`product-${index}`,[['','Válassz terméket'],...matchingProducts(val(form,`search-${index}`),val(form,`category-${index}`),id).map(p=>[p.id,productLabel(p)])],id,'required')}${field('Mennyiség',`quantity-${index}`,qty,'type="number" min="0.000001" step="any" required')}${select('Mértékegység',`unit-${index}`,units.length?units.map(u=>[u,unitLabel(u)]):[['','Előbb válassz terméket']],currentUnit,'required')}</div><p class="line-summary" data-line-summary>Válaszd ki az árut és a mennyiséget.</p>${kind==='receipt'?`<div class="line-destination">${select('Ebbe a raktárba kerül',`destination-${index}`,LOCATIONS,val(form,`destination-${index}`,'Italraktár'))}</div>${check(`checked-${index}`,'A terméket és az átvett mennyiséget ellenőriztem.',true,Boolean(val(form,`checked-${index}`)))}`:''}</div>`;
+  const selectProduct=select('Termék',`product-${index}`,[['','Válassz terméket'],...matchingProducts(val(form,`search-${index}`),val(form,`category-${index}`),id).map(p=>[p.id,productLabel(p)])],id,'required');
+  const unitOptions=units.map(u=>[u,unitLabel(u)]);
+  const receipt=kind==='receipt';
+  if(!units.length||receipt)unitOptions.unshift(['',units.length?'Válassz egységet':'Előbb válassz terméket']);
+  const selectUnit=select('Mértékegység',`unit-${index}`,unitOptions,currentUnit,'required');
+  const source=receipt?val(form,`source-${index}`):'';
+  const documented=receipt?field('Szállítólevélen',`documentQuantity-${index}`,val(form,`documentQuantity-${index}`,qty),'type="number" min="0.000001" step="any" required'):'';
+  const actual=field(receipt?'Ténylegesen átvett':'Mennyiség',`quantity-${index}`,qty,`type="number" min="${receipt?'0':'0.000001'}" step="any" required`);
+  return `<div class="line-item" data-line="${index}"><h3>${index+1}. termék</h3>
+    ${source?`<p class="muted">Eredeti sor: <strong style="overflow-wrap:anywhere">${esc(source)}</strong></p><input type="hidden" name="source-${index}" value="${esc(source)}">`:''}
+    ${productSearchControls(form,index,id)}<div class="line-grid">${selectProduct}${receipt?selectUnit+documented+actual:actual+selectUnit}</div>
+    <p class="line-summary" data-line-summary></p>
+    ${receipt?`<div class="line-destination">${select('Tényleges célhely',`destination-${index}`,[['','Válassz helyet'],...LOCATIONS],val(form,`destination-${index}`),'required')}</div>
+    ${check(`checked-${index}`,'A terméket, az egységet és a két mennyiséget ellenőriztem.',true,Boolean(val(form,`checked-${index}`)))}
+    ${lineCounts.receipt>1||source?button('Sor eltávolítása',`data-remove-receipt-line="${index}"`,'secondary'):''}`:''}</div>`;
+}
+function receiptImportPanel() {
+  return `<details id="receipt-import"><summary>Tételek beolvasása szállítólevélről</summary>
+    <div id="receipt-ocr-tools"></div><div class="field"><label for="receipt-import-text">Szállítólevél tételsorai</label>
+    <p id="receipt-import-hint">Illeszd be a másolt sorokat. Példa: 521; 6; db. Táblázatból a tabulátorral elválasztott oszlopok is használhatók.</p>
+    <textarea id="receipt-import-text" rows="4" aria-describedby="receipt-import-hint">${esc(receiptImportText)}</textarea></div>
+    ${button('Sorok előkészítése','data-action="import-receipt"','secondary')}</details>`;
+}
+const receiptLineFields=['product','quantity','unit','destination','checked','search','category','documentQuantity','source'];
+function insertReceiptRows(form) {
+  const rows=prepareReceiptRows(form.querySelector('#receipt-import-text').value,state.products);
+  remember(form,false);
+  const draft=drafts['receipt-form'];
+  let start=lineCounts.receipt;
+  if(start===1&&!receiptLineFields.some(key=>draft[key+'-0']))start=0;
+  rows.forEach((row,offset)=>{
+    const i=start+offset;
+    draft['source-'+i]=row.raw;
+    draft['product-'+i]=row.productId;
+    draft['unit-'+i]=row.unit;
+    draft['documentQuantity-'+i]=row.documentQuantity;
+  });
+  lineCounts.receipt=start+rows.length;
+  receiptImportText='';
+  render();
+  remember(app.querySelector('#receipt-form'));
+  app.querySelector(`[name="product-${start}"]`).focus();
+}
+function removeReceiptLine(form,index) {
+  remember(form,false);
+  const draft=drafts['receipt-form'];
+  for(let i=index;i<lineCounts.receipt;i++)for(const fieldName of receiptLineFields){
+    const key=fieldName+'-'+i,next=fieldName+'-'+(i+1);
+    if(Object.hasOwn(draft,next))draft[key]=draft[next];else delete draft[key];
+  }
+  lineCounts.receipt=Math.max(1,lineCounts.receipt-1);
+  render();remember(app.querySelector('#receipt-form'));
+  app.querySelector(`[name="product-${Math.min(index,lineCounts.receipt-1)}"]`).focus();
+}
+function refreshReceiptDuplicate(form) {
+  const duplicate=matchingReceipt(state.receipts,form.elements.supplier.value,form.elements.document.value);
+  const notice=form.querySelector('#receipt-duplicate');
+  notice.hidden=!duplicate;
+  const recorded=duplicate?.createdAt?` (${timeLabel(duplicate.createdAt,true)})`:'';
+  notice.textContent=duplicate?`Ezt a szállítólevelet már rögzítették${recorded}. A tételeket az Előzményekben találod.`:'';
+  form.elements.document.setCustomValidity(duplicate?'A beszállító ezzel a szállítólevélszámmal már szerepel az előzményekben.':'');
 }
 function receiptView() {
   let out=heading('Áru átvétele a beszállítótól','A raktárfelelős ellenőrzi az árut és a szállítólevelet, majd megadja a tényleges célraktárt.');
   if(actor.role!=='manager')return out+guard('manager');
-  out+=`<div class="notice"><p>Ebben a bemutatóban kézzel adod meg a szállítólevél tételeit. A tervezett fotózás és gépi kiolvasás még nem működik.</p></div><section class="panel"><form id="receipt-form"><div class="form-grid">${field('Beszállító','supplier',val('receipt-form','supplier'),'required maxlength="80" placeholder="Beszállító neve"')}${field('Szállítólevél száma','document',val('receipt-form','document'),'required maxlength="80" placeholder="A papíron szereplő szám"')}</div><p class="muted">A konyhai lerakodás helyett a soroknál azt válaszd ki, ahol az áru készleten lesz.</p>${Array.from({length:lineCounts.receipt},(_,i)=>lineEditor('receipt',i)).join('')}<div class="actions">${button('Másik termék hozzáadása','data-action="add-line"','secondary')}${lineCounts.receipt>1?button('Utolsó sor törlése','data-action="remove-line"','secondary'):''}</div><div class="actions">${submit('Bevételezés ellenőrzése')}</div></form></section><details><summary>Nem találom a terméket a listában</summary><p>Előbb ellenőrizd, nincs-e más néven. Itt új terméket vehetsz fel a bemutató közös listájába.</p><form id="product-form"><div class="form-grid">${field('Termék neve','name',val('product-form','name'),'required maxlength="80"')}${field('Termékkód, ha ismert','sourceCode',val('product-form','sourceCode'),'maxlength="60"')}${field('Termékcsoport','category',val('product-form','category'),'maxlength="80"')}${select('Alapegység','baseUnit',[['db','darab'],['kg','kg'],['l','liter'],['adag','adag'],['zacskó','zacskó']],val('product-form','baseUnit','db'))}${field('Kiszerelés neve','packUnit',val('product-form','packUnit'),'required maxlength="30" placeholder="Például karton"')}${field('Ennyi alapegység van egy kiszerelésben','packSize',val('product-form','packSize'),'type="number" min="0.000001" step="any" required')}</div>${check('countInShift','Pultelszámolásban szereplő ital vagy italalapanyag.',false,Boolean(val('product-form','countInShift')))}${submit('Új termék felvétele')}</form></details>`;
+  out+=`<section class="panel"><form id="receipt-form">
+    <div class="form-grid">${field('Beszállító','supplier',val('receipt-form','supplier'),'required maxlength="100"')}${field('Szállítólevél száma','document',val('receipt-form','document'),'required maxlength="100"')}</div>
+    <p id="receipt-duplicate" class="notice warning" role="status" hidden></p>
+    ${receiptImportPanel()}<p class="muted">Soronként add meg a célhelyet és a megszámolt mennyiséget. Ha egy tétel nem érkezett meg, írj nullát.</p>
+    ${Array.from({length:lineCounts.receipt},(_,i)=>lineEditor('receipt',i)).join('')}
+    <div class="actions">${button('Másik termék hozzáadása','data-action="add-line"','secondary')}</div>
+    <div class="actions">${submit('Bevételezés ellenőrzése')}</div></form></section><details><summary>Nem találom a terméket a listában</summary><p>Előbb ellenőrizd, nincs-e más néven. Itt új terméket vehetsz fel a bemutató közös listájába.</p><form id="product-form"><div class="form-grid">${field('Termék neve','name',val('product-form','name'),'required maxlength="80"')}${field('Termékkód, ha ismert','sourceCode',val('product-form','sourceCode'),'maxlength="60"')}${field('Termékcsoport','category',val('product-form','category'),'maxlength="80"')}${select('Alapegység','baseUnit',[['db','darab'],['kg','kg'],['l','liter'],['adag','adag'],['zacskó','zacskó']],val('product-form','baseUnit','db'))}${field('Kiszerelés neve','packUnit',val('product-form','packUnit'),'required maxlength="30" placeholder="Például karton"')}${field('Ennyi alapegység van egy kiszerelésben','packSize',val('product-form','packSize'),'type="number" min="0.000001" step="any" required')}</div>${check('countInShift','Pultelszámolásban szereplő ital vagy italalapanyag.',false,Boolean(val('product-form','countInShift')))}${submit('Új termék felvétele')}</form></details>`;
   return out;
 }
 function moveCreateView() {
@@ -252,38 +512,120 @@ function moveCreateView() {
   const key=`move-${kind}`;
   const from=val(key,'from',kind==='return'?'Csárda pult':'Fő raktár');
   const to=val(key,'to',kind==='return'?'Italraktár':'Csárda pult');
-  let out=heading(formTitles[kind],kind==='return'?'A raktárfelelős átveszi a maradékot. A visszaadó hely felelőse ezután igazolja a mennyiséget.':'A raktárfelelős elindítja az átadást. Az átvevő helyen tényleges számolás után igazolják az árut.');
+  let out=heading(formTitles[kind]);
   if(actor.role!=='manager')return out+guard('manager');
   return out+`<section class="panel"><form id="move-form" data-kind="${kind}">${val(key,'correctsMoveId')?`<input type="hidden" name="correctsMoveId" value="${esc(val(key,'correctsMoveId'))}"><div class="notice warning"><p>Korábbi átadás helyesbítése. Az eredeti ügy megmarad; most a ténylegesen szükséges vissza- vagy továbbmozgatást rögzíted.</p></div>${reason(key,'Miért szükséges a helyesbítés?')}`:''}<div class="form-grid">${select(kind==='return'?'Honnan hozták vissza?':'Melyik helyről adod ki?','from',LOCATIONS,from)}${select(kind==='return'?'Hová veszed vissza?':'Melyik hely kapja?','to',LOCATIONS,to)}</div><div id="move-backlog">${moveBacklog(from,to,kind)}</div>${Array.from({length:lineCounts[kind]},(_,i)=>lineEditor(kind,i)).join('')}${kind==='return'?'<p class="muted">A bontatlan palackot és a bontott maradékot külön sorba írd: például üvegben, illetve literben vagy deciliterben.</p>':''}<div class="actions">${button('Másik termék hozzáadása','data-action="add-line"','secondary')}${lineCounts[kind]>1?button('Utolsó sor törlése','data-action="remove-line"','secondary'):''}</div><div class="actions">${submit('Tételek ellenőrzése rögzítés előtt')}</div></form></section>`;
 }
 function record(list) { return list.find(r=>String(r.id)===String(selectedId)); }
+function moveReceiptAccess(m) {
+  const place=confirmationLocation(m);
+  const shift=activeShift(place);
+  const requiresShift=state.policy?.requireShift&&!WAREHOUSES.includes(place);
+  const needsShift=Boolean(requiresShift&&!shift);
+  const here=actor.role==='receiver'&&actor.location===place;
+  const assigned=here&&(!requiresShift||Boolean(actor.id&&shift&&[shift.assigneeId,shift.deputyId].includes(actor.id)));
+  const counting=state.counts.find(c=>c.status==='counting'&&[m.from,m.to].includes(c.location));
+  return {place,shift,needsShift,here,assigned,counting,canConfirm:m.status==='pending'&&assigned&&!counting};
+}
+function moveStep(label,title,body) {
+  return `<section class="move-step"><p class="move-step-label">${esc(label)}</p><h2>${esc(title)}</h2>${body}</section>`;
+}
+function moveTestHandoff(access=null) {
+  if(connection.mode!=='test'&&session.mode!=='local')return '';
+  const candidates=access?eligibleUsers(access.place):session.users.filter(u=>u.role==='manager');
+  const person=access?.shift?
+    candidates.find(u=>u.id===access.shift.assigneeId)||candidates.find(u=>u.id===access.shift.deputyId):
+    candidates.sort((a,b)=>a.name.localeCompare(b.name,'hu'))[0];
+  if(!person)return '';
+  const attrs=access?`data-open-tablet="${esc(access.place)}" data-suggest-user="${esc(person.id)}"`:'data-open-manager';
+  return `<div class="move-handoff">${button(access?`Belépés átvevőként · ${access.place}`:'Belépés raktárfelelősként',attrs,'secondary')}<p>A kipróbáláshoz válts dolgozót. A kiválasztott szereppel ide térsz vissza.</p></div>`;
+}
+function moveLineTitle(l) {
+  const p=l.productSnapshot||product(l.productId);
+  return p?`${p.name}${p.sourceCode?` · ${p.sourceCode}`:''}`:l.productId;
+}
+function receiptForm(m,place) {
+  const title=m.kind==='return'?'Mennyit adtál vissza?':place===m.from?'Mennyit adtál át?':'Mennyit vettél át?';
+  const fields=m.lines.map((l,i)=>{
+    const p=l.productSnapshot||product(l.productId);
+    const base=p?.baseUnit||l.unit;
+    const whole=p?.discrete??['db','adag','zacskó'].includes(base);
+    const unit=unitLabel(base);
+    const recorded=`${fmt(l.quantity)} ${unitLabel(l.unit)}`;
+    const converted=l.unit===base?'':` (${lineAmount(l,l.baseQuantity)})`;
+    const name=`received-${i}`;
+    return `<div class="move-quantity"><label for="f-${name}"><strong>${i+1}. ${esc(moveLineTitle(l))}</strong><span>Rögzítve ${esc(recorded+converted)}</span><span class="move-unit-label">Igazolt mennyiség (${esc(unit)})</span></label><div class="move-quantity-input"><input id="f-${name}" name="${name}" type="number" inputmode="${whole?'numeric':'decimal'}" value="${esc(val(`receive-${m.id}`,name))}" min="0" max="${esc(l.baseQuantity)}" step="${whole?'1':'any'}" required><span aria-hidden="true">${esc(unit)}</span></div></div>`;
+  }).join('');
+  return moveStep('2. lépés · Te következel',title,`<p>Tételenként a megszámolt mennyiséget írd be. Ha egy tételből semmit sem találtál, írj nullát.</p><form id="move-receive-form">${fields}${submit('Mennyiségek ellenőrzése')}</form>`);
+}
+function pendingMoveStep(m,access) {
+  const {place,shift,here,needsShift,counting,canConfirm}=access;
+  if(counting)return moveStep('2. lépés · Igazolás szünetel','Számolás folyik',`<p>A számolás helye <strong>${esc(counting.location)}</strong>. A mennyiséget a számolás leadása után lehet igazolni.</p>`);
+  if(canConfirm)return receiptForm(m,place);
+  if(here&&needsShift) {
+    return moveStep('2. lépés · Te következel','Indíts műszakot az igazoláshoz',`<p>A műszak megnyitása után visszatérsz ide, és beírhatod a megszámolt mennyiséget.</p><div class="move-open-shift" data-resume-move="${esc(m.id)}">${shiftOpenForm(place,[],eligibleUsers(place),false)}</div>`);
+  }
+  const responsible=shift?[shift.assigneeName,shift.deputyName].filter(Boolean).join(' vagy '):'';
+  const direction=m.kind==='return'?'a visszaadott mennyiséget':place===m.from?'az átadott mennyiséget':'az átvett mennyiséget';
+  const detail=needsShift?
+    `Itt még nincs nyitott műszak. A pult dolgozója a saját nevével nyit műszakot, majd igazolja ${direction}.`:
+    `${responsible?`<strong>${esc(responsible)}</strong>`:'A helyi átvevő'} igazolja ${direction}.`;
+  return moveStep('2. lépés · A helyi átvevő következik',`${place} visszaigazolására vár`,`<p>${detail}</p>${moveTestHandoff(access)}`);
+}
+function discrepancyMoveStep(m,access) {
+  const manager=actor.role==='manager';
+  const title=manager?'Tisztázd, hol van a különbözet':'A raktárfelelős egyeztet az átvevővel';
+  const differences=m.lines.filter(l=>l.pending>0).map(l=>`<li><span>${esc(moveLineTitle(l))}</span><strong>${esc(lineAmount(l,l.pending))}</strong></li>`).join('');
+  const body=`<p>Tisztázandó mennyiség</p><ul class="move-differences">${differences}</ul><p>Az igazolt mennyiség már a fogadó hely készletében van.</p>`;
+  const label=manager?'3. lépés · Te következel':'3. lépés · A raktárfelelős következik';
+  if(!manager)return moveStep(label,title,body+moveTestHandoff());
+  if(access.counting)return moveStep(label,title,body+`<p>A rendezés a számolás leadása után folytatható. A számolás helye <strong>${esc(access.counting.location)}</strong>.</p>`);
+  return moveStep(label,title,body+`<form id="move-resolve-form">${select('Hol van a fennmaradó áru?','resolution',[['','Válassz helyet'],['source',`A kiadó helyen · ${m.from}`],['destination',`A fogadó helyen · ${m.to}`]],val(`resolve-${m.id}`,'resolution'),'required')}${reason(`resolve-${m.id}`,'Mit állapítottatok meg?')}${submit('Egyeztetés ellenőrzése')}</form>`);
+}
+function closedMoveStep(m) {
+  const cancelled=m.status==='cancelled';
+  const title=cancelled?'Az átadást visszavonták':m.kind==='return'?'A visszavét lezárult':'Az átadás lezárult';
+  const message=cancelled?`Az áru a kiadó hely készletében maradt (${m.from}).`:
+    m.resolution==='source'?`Az igazolt mennyiség a fogadó helyre került. A különbözet visszakerült a kiadó hely készletébe (${m.from}).`:
+    `A teljes igazolt mennyiség a fogadó hely készletébe került (${m.to}).`;
+  const reasonText=cancelled?m.cancellationReason:m.reason;
+  return moveStep('Befejezve · Nincs további igazolás',title,`<p>${esc(message)}</p>${reasonText?`<p><strong>${cancelled?'A visszavonás indoka':'Az egyeztetés eredménye'}</strong><br>${esc(reasonText)}</p>`:''}<div class="actions">${button('Készlet megnyitása','data-view="stock"','secondary')}${button('Vissza a feladataimhoz','data-view="home"','secondary')}</div>`);
+}
+function moveLinesTable(m) {
+  const pending=m.status==='pending';
+  const discrepancy=m.status==='discrepancy';
+  const atSource=m.status==='done'&&m.resolution==='source';
+  return `<div class="table-wrap move-lines"><table><caption>Az átadás tételei</caption><thead><tr><th scope="col">Termék</th><th scope="col">Rögzítve</th>${pending||m.status==='cancelled'?'':'<th scope="col">Igazolva</th>'}${discrepancy?'<th scope="col">Tisztázandó</th>':atSource?'<th scope="col">Kiadónál maradt</th>':''}</tr></thead><tbody>${m.lines.map(l=>{
+    const recorded=`${fmt(l.quantity)} ${unitLabel(l.unit)}`;
+    const base=l.productSnapshot?.baseUnit||product(l.productId)?.baseUnit;
+    return `<tr><th scope="row">${esc(moveLineTitle(l))}</th><td>${esc(recorded)}${base&&base!==l.unit?`<small>${esc(lineAmount(l,l.baseQuantity))}</small>`:''}</td>${pending||m.status==='cancelled'?'':`<td>${esc(lineAmount(l,l.received))}</td>`}${discrepancy?`<td class="${l.pending?'has-difference':''}">${esc(lineAmount(l,l.pending))}</td>`:atSource?`<td>${esc(lineAmount(l,l.baseQuantity-l.received))}</td>`:''}</tr>`;
+  }).join('')}</tbody></table></div>`;
+}
 function moveDetailView() {
   const m=record(state.moves);
-  if(!m)return heading('Az átadás nem található')+button('Vissza a feladatokhoz','data-view="home"');
-  const place=confirmationLocation(m);
-  const mayConfirm=actor.role==='receiver'&&actor.location===place;
-  let out=heading(m.kind==='return'?'Visszavét igazolása':'Áru átvételének igazolása',`${m.from} → ${m.to}`)+`<div class="status-line"><span id="move-status" data-move-id="${m.id}" data-status="${m.status}" class="badge ${m.status==='done'?'':'pending'}">${esc(stateLabel(m.status))}</span><span>${m.kind==='return'?'Visszavét':'Átadás'} ${esc(moveReference(m))}</span></div><div id="move-timing" class="transfer-time detail-time" data-transfer-timing="${m.id}" data-detail="true">${transferTimeContent(m,true)}</div><p class="next-step">${['done','cancelled'].includes(m.status)?'Az ügy lezárult, nincs további igazolási feladat.':esc(nextStep(m))}</p>`;
-  if(m.correctsMoveId){const original=state.moves.find(x=>x.id===m.correctsMoveId);out+=`<p class="notice warning">Helyesbítő mozgás: ${original?esc(moveReference(original)):esc(m.correctsMoveId)}. Az eredeti ügy változatlanul megmaradt.</p>`;}
-  out+=`<div class="table-wrap"><table><caption>Az átadás tételei</caption><thead><tr><th>Termék</th><th>Rögzített mennyiség</th><th>Igazolt</th><th>Még nyitott</th></tr></thead><tbody>${m.lines.map(l=>`<tr><td>${esc(lineName(l))}</td><td>${fmt(l.quantity)} ${esc(unitLabel(l.unit))}</td><td>${lineAmount(l,l.received)}</td><td>${lineAmount(l,l.pending)}</td></tr>`).join('')}</tbody></table></div>`;
-  if(m.status==='pending') {
-    if(mayConfirm&&!WAREHOUSES.includes(actor.location)&&!activeShift())out+=`<div class="notice warning"><p>Az átvétel előtt indítsd el a pult műszakját a saját neveddel.</p>${button('Műszak indítása','data-view="shifts"','secondary')}</div>`;
-    if(!mayConfirm)out+=`<section class="panel"><h2>${esc(place)} visszaigazolására vár</h2><p>A raktárfelelős már rögzítette az árut. Most a ${esc(place)} kijelölt felelőse ellenőrzi a mennyiséget.</p><p class="muted small">A kipróbáláshoz beléphetsz az átvevő saját tesztfiókjával:</p>${button(`${place} átvevőjének belépése`,`data-open-tablet="${esc(place)}"`)}</section>`;
-    else out+=`<section class="panel"><h2>${m.kind==='return'?'Mennyit adtatok vissza?':place===m.from?'Mennyit adtatok át?':'Mennyit kaptatok meg?'}</h2><p>A ténylegesen ellenőrzött mennyiséget írd be. Ha kevesebb, a különbözetet a raktárfelelőssel kell tisztázni.</p><form id="move-receive-form">${m.lines.map((l,i)=>field(`${i+1}. ${lineName(l)} — rögzítve: ${fmt(l.quantity)} ${unitLabel(l.unit)}; igazolt mennyiség (${unitLabel(l.productSnapshot?.baseUnit||product(l.productId).baseUnit)})`,`received-${i}`,val(`receive-${m.id}`,`received-${i}`),`type="number" min="0" max="${l.baseQuantity}" step="${product(l.productId).baseUnit==='db'?'1':'any'}" required`)).join('')}${submit(m.kind==='return'?'Visszaadott mennyiség igazolása':'Átvett mennyiség igazolása')}</form></section>`;
-  } else if(m.status==='discrepancy') {
-    out+=`<div class="notice warning"><p>Az igazolt áru már átkerült a fogadó hely készletéhez. A nyitott különbözet nem lett selejt; tisztázni kell, hol van.</p></div>`;
-    if(actor.role!=='manager')out+=guard('manager');
-    else out+=`<section class="panel"><h2>Egyeztetés az átvevővel</h2><form id="move-resolve-form">${select('Hol van a fennmaradó áru?','resolution',[['source',`A kiadó helyen: ${m.from}`],['destination',`Az átvevő is igazolta: ${m.to}`]],val(`resolve-${m.id}`,'resolution','source'))}${reason(`resolve-${m.id}`,'Mit egyeztettetek, mi derült ki?')}${submit('Eltérés rendezése')}</form></section>`;
-  } else if(m.status==='cancelled')out+=`<section class="panel"><h2>A kiadást visszavonták.</h2><p>Az el nem vitt áru visszakerült a kiadó hely elérhető készletébe.</p><p>${esc(m.cancellationReason)}</p></section>`;
-  else out+=`<section class="panel"><h2>${m.kind==='return'?'A visszavét lezárult.':'Az átadás lezárult.'}</h2><p>A kiadott és igazolt mennyiségek szerepelnek a közös készletben.</p>${m.reason?`<p><strong>Egyeztetés:</strong> ${esc(m.reason)}</p>`:''}<div class="actions">${button('Megnézem a készletet','data-view="stock"')}${button('Vissza a feladataimhoz','data-view="home"','secondary')}</div></section>`;
+  if(!m||!visibleMove(m))return heading('Az átadás nem található')+button('Vissza a feladatokhoz','data-view="home"');
+  const access=moveReceiptAccess(m);
+  const closed=['done','cancelled'].includes(m.status);
+  const original=m.correctsMoveId&&state.moves.find(x=>x.id===m.correctsMoveId);
+  const overdue=transferTiming(m,appNow()).overdue;
+  let out=heading(`${m.kind==='return'?'Visszavét':'Átadás'} ${moveReference(m)}`,`${m.from} → ${m.to}`);
+  out+=`<div class="move-detail"><div class="move-status-line"><span id="move-status" data-move-id="${esc(m.id)}" data-status="${esc(m.status)}" class="badge ${overdue?'overdue':closed?'':'pending'}">${esc(overdue?'Késik a visszaigazolás':stateLabel(m.status))}</span></div>`;
+  if(m.correctsMoveId)out+=`<p class="notice warning">Helyesbítő mozgás ehhez az átadáshoz <strong>${esc(original?moveReference(original):m.correctsMoveId)}</strong>.</p>`;
+  if(m.status==='pending')out+=pendingMoveStep(m,access);
+  else if(m.status==='discrepancy')out+=discrepancyMoveStep(m,access);
+  else out+=closedMoveStep(m);
+  if(m.status==='discrepancy')out+=`<details><summary>Az összes rögzített és igazolt mennyiség</summary>${moveLinesTable(m)}</details>`;
+  else if(!access.canConfirm)out+=moveLinesTable(m);
+  out+=`<details class="move-times"><summary>Rögzítés és igazolás időpontjai</summary><div id="move-timing" class="transfer-time detail-time" data-transfer-timing="${esc(m.id)}" data-detail="true">${transferTimeContent(m,true)}</div></details>`;
   if(m.status==='pending'&&actor.role==='manager')out+=`<details><summary>Téves kiadás, az áru még a kiadó helyen van</summary><p>Csak akkor vond vissza, ha az áru ténylegesen nem indult el. Az eredeti bejegyzés és az indok megmarad.</p><form id="move-cancel-form">${reason(`cancel-${m.id}`,'Miért vonod vissza?')}${check('physicalStillAtSource','Ellenőriztem: az összes áru még a kiadó helyen van.')}${submit('Visszavonás ellenőrzése')}</form></details>`;
   if(m.status==='done'&&actor.role==='manager')out+=`<details><summary>Lezárt átadás helyesbítése</summary><p>Ha az árut vissza kell vinni vagy másik helyre kell mozgatni, új, az eredetihez kapcsolt mozgást indíts. A tényleges mennyiséget az új átvevő igazolja.</p>${button('Helyesbítést indítok',`data-correct-move="${m.id}"`,'secondary')}</details>`;
-  return out;
+  return out+'</div>';
 }
 function stockView() {
   const loc=stockLocation;
   const pending=state.moves.filter(m=>!['done','cancelled'].includes(m.status)&&(m.from===loc||m.to===loc));
   const categories=[...new Set(state.products.map(p=>p.category).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'hu'));
-  let out=heading('Készlet','Kereshetsz név, termékkód vagy csoport alapján. A termékek között a beküldött PDF nyomtatott tételei is szerepelnek; a készletmennyiségek tesztadatok.')+`<div class="stock-toolbar"><div class="field"><label for="stock-location">Melyik hely készletét nézed?</label><select id="stock-location">${LOCATIONS.map(l=>option(l,l,loc)).join('')}</select></div><div class="field"><label for="stock-search">Keresés név vagy kód alapján</label><input type="search" id="stock-search" value="${esc(stockSearch)}" placeholder="Például Pepsi vagy 521"></div><div class="field"><label for="stock-category">Termékcsoport</label><select id="stock-category">${option('','Minden csoport',stockCategory)}${categories.map(c=>option(c,c,stockCategory)).join('')}</select></div></div><div class="table-wrap"><table id="stock-table"><caption>${esc(loc)} · elérhető tesztkészlet</caption><thead><tr><th>Termék / csoport</th><th>Kód</th><th>Mennyiség</th><th>Egység</th></tr></thead><tbody>${state.products.map(p=>`<tr data-product-id="${p.id}"${(!normalized(productLabel(p)).includes(normalized(stockSearch))||(stockCategory&&p.category!==stockCategory))?' hidden':''}><th scope="row">${esc(p.name)}<span class="table-detail">${esc(p.category||'Általános mintatermék')}${p.needsReview?' · forrásadat ellenőrzendő':''}</span></th><td>${esc(p.sourceCode||'Minta')}</td><td data-quantity="${stockAt(state,loc,p.id)}">${fmt(stockAt(state,loc,p.id))}</td><td>${esc(unitLabel(p.baseUnit))}</td></tr>`).join('')}</tbody></table></div>`;
+  let out=heading('Készlet','Válassz helyet, majd keress rá a termék nevére vagy kódjára.')+(actor.role==='manager'?button('Palackmérés beállítása','data-view="bottles"','secondary'):'')+`<div class="stock-toolbar"><div class="field"><label for="stock-location">Melyik hely készletét nézed?</label><select id="stock-location">${LOCATIONS.map(l=>option(l,l,loc)).join('')}</select></div><div class="field"><label for="stock-search">Keresés név vagy kód alapján</label><input type="search" id="stock-search" value="${esc(stockSearch)}" placeholder="Például Pepsi vagy 521"></div><div class="field"><label for="stock-category">Termékcsoport</label><select id="stock-category">${option('','Minden csoport',stockCategory)}${categories.map(c=>option(c,c,stockCategory)).join('')}</select></div></div><div class="table-wrap"><table id="stock-table"><caption tabindex="-1">${esc(loc)} · elérhető tesztkészlet</caption><thead><tr><th>Termék / csoport</th><th>Kód</th><th>Mennyiség</th><th>Egység</th></tr></thead><tbody></tbody></table></div><div class="stock-pages"><p id="stock-range" role="status"></p>${button('Előző oldal','data-stock-page="-1"','secondary')}${button('Következő oldal','data-stock-page="1"','secondary')}</div>`;
   if(pending.length)out+=`<section><h2>Külön követett, még nyitott mennyiségek</h2><p>Az elindított áru a kiadó hely elérhető készletében már nem szerepel. A fogadóhoz a ténylegesen igazolt mennyiség kerül.</p><ul class="record-list">${pending.map(m=>`<li><strong>${esc(moveReference(m))} · ${esc(m.from)} → ${esc(m.to)}</strong><p>${m.lines.filter(l=>l.pending>0).map(l=>`${esc(lineName(l))}: ${lineAmount(l,l.pending)}`).join(', ')} · ${esc(stateLabel(m.status))}</p>${button('Átadás megnyitása',`data-move-id="${m.id}"`,'secondary')}</li>`).join('')}</ul></section>`;
   out+=`<details class="demo-controls"><summary>Hogyan jelenik meg a kasszás fogyás?</summary><p>Az eladás az r_keeperben történik. Az app a StoreHouse-ban már elszámolt fogyást követi; ugyanazt nem vonhatja le újra.</p><p>Az alábbi tesztlépés 2 kóla és 3 ásványvíz fogyását mutatja a Csárda pultnál, és 0,36 kg húsét a Konyhán. Kitalált kasszaadat, valódi kapcsolat nélkül.</p>${actor.role==='manager'?button(state.appliedSales.includes('demo-sales-1')?'Ugyanennek a tesztadatnak az ismétlése':'Kasszás fogyás tesztje','id="demo-sales" data-action="sales"','secondary'):''}</details>`;
   return out;
@@ -308,13 +650,43 @@ function countStartView() {
   if(!manager&&WAREHOUSES.includes(actor.location))return heading('Raktári vagy konyhai leltár','Ezen a helyen a raktárfelelős indít leltárt szükség szerint.')+guard('manager');
   const loc=manager?val('count-start-form','location',WAREHOUSES.includes(actor.location)?actor.location:'Italraktár'):actor.location;
   const kind=manager?val('count-start-form','kind','full'):'shift';
-  if(!manager&&!activeShift())return heading('Először indíts műszakot','A pult elszámolása a kijelölt átvevő műszakjához tartozik.')+button('Műszak indítása','data-view="shifts"');
+  if(!manager){
+    const shift=activeShift();
+    if(!shift)return heading('Először indíts műszakot','A pult elszámolása a kijelölt átvevő műszakjához tartozik.')+button('Műszak indítása','data-view="shifts"');
+    if(![shift.assigneeId,shift.deputyId].includes(actor.id))return heading('A kijelölt átvevő zárhatja a műszakot',shift.assigneeName||shift.assigneeId)+button('Műszak megnyitása',`data-shift-id="${esc(shift.id)}"`,'secondary');
+    if(shift.status==='counting'&&shift.countId)return heading('A műszak számolása már folyamatban van',loc)+button('Számolás folytatása',`data-count-id="${esc(shift.countId)}"`);
+  }
   return heading(manager?'Raktári leltár indítása':'Műszakvégi elszámolás',manager?'Teljes készletet vagy néhány kiválasztott terméket is ellenőrizhetsz.':'Minden műszak végén számold meg a pultnál maradt italokat.')+`<section class="panel"><form id="count-start-form">${manager?`<div class="form-grid">${select('Hol számolsz?','location',WAREHOUSES,loc)}${select('Mit számolsz meg?','kind',[['full','Az összes terméket'],['partial','Csak kiválasztott termékeket']],kind)}</div>`:`<p><strong>Hely: ${esc(loc)}</strong></p><input type="hidden" name="location" value="${esc(loc)}"><input type="hidden" name="kind" value="shift">`}<fieldset id="count-products"${kind!=='partial'?' hidden':''}><legend>Melyik termékeket?</legend><div class="field"><label for="count-search">Keresés a termékek között</label><input id="count-search" type="search"></div>${state.products.map(p=>`<label class="check" data-product-id="${p.id}"><input type="checkbox" name="productIds" value="${p.id}"${(drafts['count-start-form']?.productIds||[]).includes(p.id)?' checked':''}>${esc(productLabel(p))}</label>`).join('')}</fieldset>${check('paused','Ezen a helyen a számolás idejére leállítottuk a kiadást és az árumozgást.')}<p class="muted">A nyitott ügyek mellett is leadhatod a számolást. Ilyenkor az összehasonlítás előzetes; a raktárfelelős a nyitott ügyeket is tisztázza.</p>${submit('Számolás indítása')}</form></section>`;
 }
+function bottleSettingsView() {
+  let out=heading('Palackmérés beállítása','Ugyanazt a palackot mérd meg üresen, tele, majd ismert mennyiségű itallal.');
+  if(actor.role!=='manager')return out+guard('manager');
+  const eligible=state.products.filter(canMeasureBottle).sort((a,b)=>a.name.localeCompare(b.name,'hu'));
+  const current=eligible.find(p=>p.id===selectedId);
+  out+=`<section class="panel"><div class="field"><label for="bottle-settings-product">Melyik termék palackját méred?</label><select id="bottle-settings-product">${option('','Válassz terméket',selectedId)}${eligible.map(p=>option(p.id,productLabel(p),selectedId)).join('')}</select></div>`;
+  if(!current)return out+'</section>';
+  const refs=current.bottleCalibrations||[];
+  if(refs.length)out+=`<details open><summary>Próbaméréssel ellenőrzött palackok (${refs.length})</summary><ul class="record-list">${refs.map(r=>`<li><strong>${esc(r.bottleType)} · ${fmt(r.volumeMl)} ml</strong><p>Üresen ${fmt(r.emptyGrams)} g, tele ${fmt(r.fullGrams)} g.</p><p>Próba: ${fmt(r.trialGrams)} g · kimérve ${fmt(r.knownMl)} ml · számítva ${fmt(r.calculatedMl)} ml. Eltérés ${fmt(r.errorMl)} ml, megengedett ${fmt(r.toleranceMl)} ml.</p><small>${esc(r.verifiedBy?.name)} · ${timeTag(r.verifiedAt,true)}</small></li>`).join('')}</ul></details>`;
+  const key=`bottle-${current.id}`;
+  const num=(label,name,zero=false)=>field(label,name,val(key,name),`type="number" min="${zero?'0':'0.000001'}" step="any" inputmode="decimal" required`);
+  out+=`<form id="bottle-calibration-form" data-product="${esc(current.id)}"><h2>${refs.length?'Új próbamérés':'Palackadatok'}</h2>${field('Palacktípus a címke vagy kiszerelés alapján','bottleType',val(key,'bottleType'),'maxlength="100" required')}${refs.length?'<p class="small muted">Azonos nevű palacktípusnál az új, elfogadott mérés váltja fel a korábbit.</p>':''}<div class="form-grid">${num('Üres palack tömege (g)','emptyGrams')}${num('Teli palack tömege (g)','fullGrams')}${num('Teli palack térfogata (ml)','volumeMl')}</div><h3>Próba kimért itallal</h3><p>Mérőedénnyel tölts ismert mennyiséget a palackba, majd mérd le a palackot az itallal együtt.</p><div class="form-grid">${num('Beletöltött, ismert mennyiség (ml)','knownMl')}${num('Palack a kimért itallal együtt (g)','trialGrams')}${num('Általatok elfogadható eltérés (ml)','toleranceMl',true)}</div>${submit('Próbamérés ellenőrzése')}</form></section>`;
+  return out;
+}
+function calibrationSummary(action) {
+  const p=product(action.productId);
+  const r=bottleTrial(p,action.trial);
+  return `<h2>${esc(p.name)} · ${esc(r.bottleType)}</h2><p>Üresen ${fmt(r.emptyGrams)} g, tele ${fmt(r.fullGrams)} g. Teli térfogat ${fmt(r.volumeMl)} ml.</p><p>Próbamérés ${fmt(r.trialGrams)} g. A kimért mennyiség ${fmt(r.knownMl)} ml, a mérlegből számított mennyiség ${fmt(r.calculatedMl)} ml.</p><p><strong>Eltérés ${fmt(r.errorMl)} ml</strong> · megengedett ${fmt(r.toleranceMl)} ml</p>`;
+}
 function bottleHelp(p,c) {
-  if(!p.bottleReference)return '';
-  const r=p.bottleReference;
-  return `<details><summary>Palackszámból és mérlegelésből számolok</summary><p class="small">Kitalált palackadatok ehhez a bemutatóhoz: üres ${r.emptyGrams} g, teli ${r.fullGrams} g, ${r.volumeMl} ml. Valódi méréshez ezeket ne használd.</p>${field('Bontatlan palackok száma',`closed-${p.id}`,val(`count-${c.id}`,`closed-${p.id}`,0),'type="number" min="0" step="1"')}<div class="field"><label for="weights-${p.id}">Bontott palackok mért súlya, grammban</label><textarea id="weights-${p.id}" name="weights-${p.id}" placeholder="Palackonként egy sor. Ha nincs bontott palack, hagyd üresen.">${esc(val(`count-${c.id}`,`weights-${p.id}`))}</textarea></div>${button('Kiszámolom és beírom az összes litert',`data-bottle-product="${p.id}"`,'secondary')}<p class="small muted" style="margin-top:12px">A számítás az adott palack súlyából határozza meg a maradékot; a grammot nem tekinti milliliternek.</p></details>`;
+  const refs=bottleReferences(p);
+  if(!refs.length)return '';
+  const key=`count-${c.id}`;
+  const groups=refs.map(r=>{
+    const suffix=r.example?p.id:`${p.id}-${r.id}`;
+    const summary=r.example?'Kitalált mintapalack a bemutatóhoz':r.bottleType;
+    return `<fieldset data-bottle-reference="${esc(r.id)}" data-bottle-fields="${esc(suffix)}"><legend>${esc(summary)} · ${fmt(r.volumeMl)} ml</legend><p class="small muted">Üresen ${fmt(r.emptyGrams)} g · tele ${fmt(r.fullGrams)} g${r.example?' · Csak a kitalált mintával próbáld ki.':` · Próbamérés eltérése ${fmt(r.errorMl)} ml`}</p>${field('Bontatlan palackok száma',`closed-${suffix}`,val(key,`closed-${suffix}`,refs.length===1?0:''),'type="number" min="0" step="1" inputmode="numeric"')}<div class="field"><label for="weights-${esc(suffix)}">Bontott palackok tömege (g), palackonként egy sor</label><textarea id="weights-${esc(suffix)}" name="weights-${esc(suffix)}">${esc(val(key,`weights-${suffix}`))}</textarea></div></fieldset>`;
+  }).join('');
+  return `<details class="bottle-measure"><summary>Palackszámból és mérlegelésből számolok</summary>${groups}${button('Összes mennyiség beírása',`data-bottle-product="${esc(p.id)}"`,'secondary')}</details>`;
 }
 function countCancelSection(c) {
   return `<details><summary>Félbehagyott számolás megszakítása</summary><p>A készlet nem változik. A számolás lezárul, és a helyen újra lehet árut mozgatni. ${c.kind==='shift'?'A kötelező műszakelszámolást később pótolni kell.':'Később új leltárt indíthatsz.'}</p><form id="count-cancel-form">${reason(`count-cancel-${c.id}`,'Miért szakítod meg a számolást?')}${submit('Megszakítás ellenőrzése')}</form></details>`;
@@ -323,32 +695,88 @@ function countIncludeSection(c) {
   const selected=val('count-include-form','product-include');
   return `<details><summary>Más terméket is találtam</summary><p>Ha a polcon olyan áru is van, ami nem szerepel a számolandó listán, vedd fel ide. A nulla várt készlet is látható marad; a tényleges mennyiséget ezután írd be.</p><form id="count-include-form">${productSearchControls('count-include-form','include',selected)}${select('Talált termék','product-include',[['','Válassz terméket'],...matchingProducts(val('count-include-form','search-include'),val('count-include-form','category-include'),selected).filter(p=>!Object.hasOwn(c.expected,p.id)).map(p=>[p.id,productLabel(p)])],selected,'required')}${submit('Termék hozzáadása a számoláshoz')}</form></details>`;
 }
+function countEntryRow(c,id,expected) {
+  const p={...product(id),...(c.productSnapshots?.[id]||{})};
+  const discrete=p.discrete??['db','adag','zacskó'].includes(p.baseUnit);
+  const actual=val(`count-${c.id}`,`actual-${id}`);
+  const inputAttrs=c.kind==='shift'
+    ?`type="text" inputmode="${discrete?'numeric':'decimal'}" autocomplete="off" required`
+    :`type="number" min="0" step="${discrete?'1':'any'}" required`;
+  return `<div class="count-row" data-product-id="${esc(id)}" data-expected="${expected}" data-count-search="${esc(normalized(productLabel(p)))}">
+    <div class="count-row-head"><h3>${esc(p.name)}${p.sourceCode?` <small>${esc(p.sourceCode)}</small>`:''}</h3>
+    <p class="muted">Számoláskor várt: ${countAmount(c,id,expected)}</p></div>
+    ${field(`Megszámolt mennyiség (${unitLabel(p.baseUnit)})`,`actual-${id}`,actual,inputAttrs)}
+    ${bottleHelp(p,c)}</div>`;
+}
+function countEntryForm(c) {
+  const shift=c.kind==='shift';
+  const groups=shift?`<div class="count-switch" role="group" aria-label="Számolás tételei">${[['remaining','Még számolandó'],['counted','Megszámolt']].map(([key,label])=>`<button type="button" data-count-group="${key}" aria-pressed="${key==='remaining'}">${label} <span data-group-size="${key}">0</span></button>`).join('')}</div>`:'';
+  return `<section class="panel count-entry"><header class="count-entry-head"><h2>Termékek számolása</h2><p>Írd be a helyszínen megszámolt mennyiséget. Ha elfogyott az áru, írj nullát.</p></header>
+    <p id="count-progress" class="count-progress" aria-live="polite"></p>
+    <progress id="count-meter" aria-labelledby="count-progress" value="0" max="1"></progress>
+    <div class="count-controls">${groups}<div class="field"><label for="count-search">Termék keresése</label><input id="count-search" type="search" placeholder="Terméknév vagy kód"></div></div>
+    <form id="count-submit-form" data-count-id="${esc(c.id)}" novalidate${shift?' data-count-list="remaining"':''}>
+    ${Object.entries(c.expected).map(([id,n])=>countEntryRow(c,id,n)).join('')}
+    <p id="count-empty" class="count-empty" hidden></p>
+    <div class="count-submit-actions">${submit('Számolás ellenőrzése leadás előtt')}</div></form></section>${countIncludeSection(c)}`;
+}
+function countApproval(c) {
+  const work=countWork(c);
+  if(!work.mine)return `<div class="notice warning"><p>${esc(work.note)}</p>${button('Nyitott ügyek megnyitása','data-view="home"','secondary')}</div>`;
+  const different=Object.entries(c.expected).some(([id,n])=>countDelta(c.actual[id],n)!==0);
+  const key=`count-approve-${c.id}`;
+  const options=[['','Válassz az ellenőrzés alapján'],['none','Lezárom készletváltoztatás nélkül']];
+  if(different)options.push(['apply','Átvezetem a kimutatott különbözeteket']);
+  return `<section class="panel count-approval"><h2>Raktárfelelősi döntés</h2>
+    <p>${different?'Az átvezetés minden felsorolt eltérést érint. A döntés előtt ellenőrizd az átadásokat, a korábbi javításokat és a kasszás fogyást.':'A megszámolt és a várt mennyiségek egyeznek. Az ellenőrzést készletváltoztatás nélkül zárhatod le.'}</p>
+    <form id="count-approve-form" data-count-id="${esc(c.id)}">
+    ${select('Hogyan zárod le az ellenőrzést?','adjustment',options,val(key,'adjustment'),'required')}
+    ${reason(key,'Mit ellenőriztél, és mi indokolja a döntésedet?')}
+    ${check('reviewed','Ellenőriztem a számolást és a kapcsolódó műveleteket.',true,Boolean(val(key,'reviewed')))}
+    ${submit('Döntés ellenőrzése')}</form></section>`;
+}
 function countDetailView() {
   const c=record(state.counts);
   if(!c)return heading('A számolás nem található');
   if(c.status==='cancelled')return heading('A számolást megszakították',c.location)+`<section class="panel"><p>${esc(c.cancellationReason)}</p><p>A készlet nem változott, az árumozgás újra engedélyezett. ${c.kind==='shift'?'A műszak elszámolása továbbra is szükséges.':'Szükség esetén később új leltárt indíthatsz.'}</p>${button('Vissza az áttekintéshez','data-view="home"')}</section>`;
-  const owner=c.kind==='shift'?'receiver':'manager';
-  const mayCount=actor.role===owner&&(owner==='manager'||actor.location===c.location);
-  let out=heading(c.kind==='shift'?'Műszakvégi elszámolás':'Leltár',c.location)+`<div id="count-status" data-count-id="${c.id}" data-status="${c.status}" class="badge ${c.status==='done'?'':'pending'}">${c.status==='counting'?'Számolás folyamatban':c.status==='pending'?'Raktárfelelősi ellenőrzésre vár':'Ellenőrzés lezárva'}</div>`;
-  if(!['done','cancelled'].includes(c.status)&&c.unresolvedAtStart?.length)out+=`<div class="notice warning" style="margin-top:20px"><p>A számolás kezdetén nyitott ügyek is voltak. Az eltérés egyelőre előzetes; a raktárfelelős ezekkel együtt ellenőrzi.</p></div>`;
-  if(c.status==='counting'&&actor.role==='manager')out+=countCancelSection(c);
-  if(c.status==='counting') {
-    if(!mayCount)return out+`<div class="notice" style="margin-top:20px"><p>A számolást ${owner==='manager'?'a raktárfelelős':`${esc(c.location)} átvevője`} végzi.</p>${button('A számoló dolgozó belépése',owner==='manager'?'data-open-manager':`data-open-tablet="${esc(c.location)}"`,'secondary')}</div>`;
-    return out+`<section class="panel" style="margin-top:20px"><h2>Mennyi van ténylegesen?</h2><p>Számold meg az árut, és minden sorban add meg a maradékot. A számolás leadása önmagában még nem javítja a nyilvántartást.</p><div class="field"><label for="count-search">Keresés a számolandó termékek között</label><input id="count-search" type="search"></div><p id="count-progress" class="small muted"></p><form id="count-submit-form">${Object.entries(c.expected).map(([id,n])=>{const p={...product(id),...(c.productSnapshots?.[id]||{})};return `<div class="count-row" data-product-id="${id}" data-expected="${n}"><h3>${esc(productLabel(p))}</h3><p class="muted">A nyilvántartás szerint a számolás kezdetén: ${countAmount(c,id,n)}</p>${field(`Összesen megszámolt mennyiség (${unitLabel(p.baseUnit)})`,`actual-${id}`,val(`count-${c.id}`,`actual-${id}`),`type="number" min="0" step="${p.baseUnit==='db'?'1':'any'}" required`)}${bottleHelp(p,c)}</div>`;}).join('')}${submit('Számolás leadása ellenőrzésre')}</form></section>${countIncludeSection(c)}`;
+  const status={counting:'Számolás folyamatban',pending:'Leadva · raktárfelelősi ellenőrzésre vár',done:'Ellenőrzés lezárva'};
+  let out=heading(c.kind==='shift'?'Műszakvégi elszámolás':'Leltár',c.location)+`<p class="count-state"><span id="count-status" data-count-id="${esc(c.id)}" data-status="${esc(c.status)}" class="badge ${c.status==='done'?'':'pending'}">${esc(status[c.status])}</span></p>`;
+  if(c.status!=='done'&&c.unresolvedAtStart?.length)out+='<p class="notice warning">A számolás kezdetén nyitott ügyek voltak. A különbözetek az ügyek tisztázásáig előzetesek.</p>';
+  if(c.status==='counting'){
+    const work=countWork(c);
+    if(work.mine)out+=countEntryForm(c);
+    else out+=`<div class="notice"><p>${esc(work.note)}</p>${button('Vissza a teendőkhöz','data-view="home"','secondary')}</div>`;
+    if(actor.role==='manager')out+=countCancelSection(c);
+    return out;
   }
-  out+=`<div class="table-wrap"><table><caption>A leadott számolás eredménye</caption><thead><tr><th>Termék</th><th>Nyilvántartás a számoláskor</th><th>Megszámolt</th><th>Eltérés</th></tr></thead><tbody>${Object.entries(c.expected).map(([id,n])=>`<tr><th scope="row">${esc(productLabel({...product(id),...(c.productSnapshots?.[id]||{})}))}</th><td>${countAmount(c,id,n)}</td><td>${countAmount(c,id,c.actual[id])}</td><td>${Math.abs(c.actual[id]-n)<1e-6?'Egyezik':`${c.actual[id]>n?'+':''}${countAmount(c,id,c.actual[id]-n)}`}</td></tr>`).join('')}</tbody></table></div>`;
-  if(c.status==='pending') {
-    out+=`<p>A számolást leadták, de a nyilvántartott készlet még nem változott. A dolgozónak nem kell megvárnia az ellenőrzést.</p>`;
-    if(actor.role!=='manager')out+=guard('manager');
-    else out+=`<section class="panel"><h2>Raktárfelelősi ellenőrzés</h2><p>Ellenőrizd a számolást, az átadásokat és a kasszás fogyást. Egy korábban hibás bejegyzés javítását ne számold el még egyszer leltárkülönbözetként.</p><form id="count-approve-form">${select('Szükséges külön leltárjavítás?', 'adjustment', [['','Válassz az ellenőrzés eredménye alapján'],['apply','Igen, a kimutatott eltérést átvezetem'],['none','Nem, az eltérést már rendeztük vagy nem indokolt javítás']], val(`count-approve-${c.id}`,'adjustment'),'required')}${reason(`count-approve-${c.id}`)}${check('reviewed','A számolást és az eltérés okát ellenőriztem.')}${submit('Ellenőrzés lezárása, indokolt eltérés rendezése')}</form></section>`;
-  } else out+=`<section class="panel"><h2>Az ellenőrzés lezárult.</h2><p>${esc(c.reason)}</p><p>${c.adjustment==='none'?'Az ügyet további készletváltoztatás nélkül zártad le.':'A jóváhagyott különbözet átvezetve a közös készletbe.'}</p>${button('Készlet megnyitása','data-view="stock"','secondary')}</section>`;
+  if(c.status==='pending'){
+    const who=c.submittedBy?.name?` · ${esc(c.submittedBy.name)}`:'';
+    out+=`<p class="count-submitted">${c.submittedAt?`Leadva ${timeTag(c.submittedAt,true)}${who}. `:''}A leadáskor a készlet változatlan maradt.</p>`;
+  }
+  out+=countResultOverview(c,c.actual);
+  if(c.status==='pending'){
+    out+=actor.role==='manager'?countApproval(c):
+      `<div class="actions">${button('Vissza a teendőkhöz','data-view="home"')}${button('Raktárfelelős belépése','data-open-manager','secondary')}</div>`;
+  }else{
+    out+=`<section class="panel count-approval"><h2>Lezárt ellenőrzés</h2><p>${c.adjustment==='none'?'Készletváltoztatás nélkül lezárva.':'A jóváhagyott különbözetek átvezetve a készletbe.'}</p><p>${esc(c.reason)}</p>${button('Készlet megnyitása','data-view="stock"','secondary')}</section>`;
+  }
   const later=state.history.slice(c.historyStart??state.history.length).filter(h=>(h.changes||[]).some(x=>x.location===c.location));
-  if(later.length)out+=`<details><summary>A számolás kezdete óta rögzített készletváltozások</summary><ul class="record-list">${later.map(h=>`<li><strong>${esc(h.summary)}</strong>${changeList(h.changes.filter(x=>x.location===c.location))}</li>`).join('')}</ul></details>`;
+  if(later.length)out+=`<details><summary>A számolás kezdete óta rögzített készletváltozások</summary><ul class="record-list">${later.map(h=>`<li>${esc(h.summary)}${changeList(h.changes.filter(x=>x.location===c.location))}</li>`).join('')}</ul></details>`;
   return out;
+}
+function historyReceipt(h) {
+  if(h.kind!=='RECEIPT')return null;
+  return state.receipts.find(r=>h.receiptId?r.id===h.receiptId:
+    r.createdAt===h.at&&h.summary===`Bevételezés: ${r.supplier}, ${r.document}.`);
+}
+function receiptHistoryDetails(h) {
+  const receipt=historyReceipt(h);
+  return receipt?`<details><summary>Szállítólevél tételei (${receipt.lines.length})</summary>${receiptSummaryLines(receipt.lines)}</details>`:'';
 }
 function historyMatches(h) {
   const move=h.moveId?state.moves.find(m=>m.id===h.moveId):null;
-  const places=new Set([h.location,h.actor?.location,move?.from,move?.to,...(h.changes||[]).map(c=>c.location)]);
+  const destinations=historyReceipt(h)?.lines.map(line=>line.destination)||[];
+  const places=new Set([h.location,h.actor?.location,move?.from,move?.to,...destinations,...(h.changes||[]).map(c=>c.location)]);
   const text=normalized(`${h.summary} ${h.actor?.name||''} ${move?moveReference(move):''}`);
   const date=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Budapest',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(h.at));
   return (!historyFilters.search||text.includes(normalized(historyFilters.search)))&&(!historyFilters.location||places.has(historyFilters.location))&&(!historyFilters.status||move?.status===historyFilters.status)&&(!historyFilters.date||date===historyFilters.date);
@@ -358,20 +786,24 @@ function filterHistoryRows() {
 }
 function historyView() {
   const records=[...state.history].reverse();
-  const rows=records.map(h=>{const move=h.moveId?state.moves.find(m=>m.id===h.moveId):null;return `<li data-history-id="${h.id}"${historyMatches(h)?'':' hidden'}><strong>${move?`${esc(moveReference(move))} · `:''}${esc(h.summary)}</strong><p class="muted small">${timeTag(h.at)} · ${esc(h.actor.name||h.actor.id||'Korábbi mintaszerep')} · ${h.actor.role==='manager'?'Raktárfelelős':`${esc(h.actor.location)} átvevője`}</p>${changeList(h.changes||[])}${move?button(`${moveReference(move)} részletei`,`data-move-id="${move.id}"`,'secondary'):''}</li>`;});
+  const rows=records.map(h=>{const move=h.moveId?state.moves.find(m=>m.id===h.moveId):null;return `<li data-history-id="${h.id}"${historyMatches(h)?'':' hidden'}><strong>${move?`${esc(moveReference(move))} · `:''}${esc(h.summary)}</strong><p class="muted small">${timeTag(h.at)} · ${esc(h.actor.name||h.actor.id||'Korábbi mintaszerep')} · ${h.actor.role==='manager'?'Raktárfelelős':`${esc(h.actor.location)} átvevője`}</p>${changeList(h.changes||[])}${receiptHistoryDetails(h)}${move?button(`${moveReference(move)} részletei`,`data-move-id="${move.id}"`,'secondary'):''}</li>`;});
   return heading('Eddigi műveletek','Az eredeti bejegyzés, a személy, az időpont és a helyesbítés együtt visszakereshető.')+`<div class="history-toolbar form-grid"><div class="field"><label for="history-search">Keresés ügyre, dolgozóra vagy műveletre</label><input id="history-search" type="search" value="${esc(historyFilters.search)}"></div>${select('Hely','history-location',[['','Minden hely'],...LOCATIONS],historyFilters.location,'data-history-filter="location"')}${select('Átadás jelenlegi állapota','history-status',[['','Minden állapot'],['pending','Igazolásra vár'],['discrepancy','Eltérés'],['done','Lezárva'],['cancelled','Visszavonva']],historyFilters.status,'data-history-filter="status"')}${field('Nap (budapesti idő szerint)','history-date',historyFilters.date,'type="date" data-history-filter="date"')}</div>`+(records.length?`<ul id="history-list" class="record-list">${rows.join('')}</ul>`:empty('Még nincs rögzített művelet.','A kezdeti tesztkészlet után végzett változások itt jelennek meg.'));
 }
 function helpView() {
-  return heading('Hogyan használd ezt a felületet?')+`<dl class="help-list"><dt>Saját belépés</dt><dd>A saját neveddel és PIN-kódoddal lépj be. Dolgozóváltáskor a felső „Másik dolgozó belépése” gombbal zárd le a jelenlegi belépést. A nyitott ügyek megmaradnak.</dd><dt>Áttekintés</dt><dd>Itt látod a különálló átadásokat, a késéseket, a műszakokat és az ellenőrzésre váró ügyeket.</dd><dt>Rögzítés előtt</dt><dd>A felület összefoglalja a helyeket és a tételeket. Csak az „Ellenőriztem, rögzítem” gomb küldi be a műveletet.</dd><dt>Piszkozat</dt><dd>A bevitelt a saját nevedhez mentjük. A mentés jelzi, hogy a közös rendszerben, ezen a készüléken vagy csak ebben az ablakban őrződik meg. Kapcsolat-visszatéréskor nincs automatikus készletkönyvelés.</dd><dt>Műszak</dt><dd>A ténylegesen működő pultnál indíts műszakot és jelöld az átvevőt. Műszakváltáskor add át a feladatot; a korábbi átadások továbbra is látszanak. A műszak végén számold meg a maradékot.</dd><dt>Téves kiadás</dt><dd>Ha az áru még nem indult el, a raktárfelelős indokkal visszavonhatja. Lezárt átadásnál új, az eredetihez kapcsolt helyesbítő mozgás szükséges; az előzmény nem törlődik.</dd></dl><details><summary>A termékek és a tesztkészlet eredete</summary><p>A termékek között szerepelnek a beküldött leltáríveken olvasható kódok, nevek és egységek. A régi papíros mennyiségeket nem vettük át. Minden induló készlet és a korábbi általános mintatermékek palackreferenciája kitalált tesztadat.</p><p>A nyomtatott termékkód még nem igazolt StoreHouse API-azonosító. Hiányzó karton- vagy palackátváltást nem találunk ki a névből; csak a termékhez megadott egységek választhatók.</p></details><details><summary>Mi működik most, és mi vár rendszerkapcsolatra?</summary><p>A rögzítés, ellenőrzés, névhez kötött előzmény és a műszakok a tesztüzemben kipróbálhatók. A közös kiszolgálós változat több készülék munkáját tárolja. Az önálló HTML helyi próba; a mentés lehetőségét mindig a felső állapot mutatja.</p><p>A valódi r_keeper / StoreHouse-kapcsolat, szállítólevél-fotókiolvasás és a helyszíni készlet még nincs bekötve. A kasszás fogyás később a meglévő rendszerből érkezik, ismételt levonás nélkül.</p></details><details><summary>Mit jelent a piros késési jelzés?</summary><p>A kiadástól számított 30 perc után a még nem igazolt ügy piros lesz. Ez nem jelent készlethiányt és nem igazolja automatikusan az árut. Részleges igazolás után a maradék raktárfelelősi eltérésrendezés.</p><p>A közös rendszerben a kiszolgáló órája adja az időpontokat. A kijelzés budapesti idő szerint történik.</p></details>${session.mode==='local'?`<details class="demo-controls"><summary>Késés kipróbálása várakozás nélkül</summary><p>A helyi tesztóra 31 perccel előrelép. Ez nem változtat készletet vagy igazolást.</p>${button('Helyi tesztóra: +31 perc','data-action="advance-demo-clock"','secondary')}</details><details class="demo-controls"><summary>A helyi teszt újrakezdése</summary><p>A helyi próba összes készletművelete és előzménye törlődik, és visszaáll a kezdeti tesztkészlet. A közös kiszolgálót ez nem érinti.</p><form id="reset-form">${check('confirmed','Törlöm a helyi teszt korábbi rögzítéseit.')}${submit('Helyi teszt újrakezdése')}</form></details>`:''}`;
+  const manager=actor.role==='manager';
+  const bar=!WAREHOUSES.includes(actor.location)&&actor.location!=='Konyha';
+  const steps=manager?['Nyisd meg a Teendőket. A felső gomb arra az ügyre visz, ahol te következel.','A műszakzárásnál nézd meg az eltérő mennyiségeket. Az összes terméket is lenyithatod.','Válaszd ki, hogyan rendezed az eltérést. Nézd át az összesítést, majd véglegesítsd a döntésedet.']:bar?['Nyisd meg a műszakot a saját neveddel. Ha árut kapsz, írd be, mennyi érkezett.','Záráskor válaszd a Műszakzárást. Írd be, miből mennyi maradt. Ha egy termék elfogyott, írj nullát.','Ellenőrizd a számolást, majd add le. Az eltéréseket a raktárfelelős nézi át.']:['Az érkező átadást a Teendők képernyőn nyisd meg.','Számold meg az árut, majd írd be a ténylegesen átvett mennyiséget.','Nézd át a mennyiségeket, majd igazold az átvételt.'];
+  return heading('Segítség')+`<section class="panel role-guide"><h2>${manager?'A raktárfelelős feladata':esc(actor.location)+' · a te feladatod'}</h2><ol>${steps.map(step=>`<li>${esc(step)}</li>`).join('')}</ol>${button('Saját teendők megnyitása','data-view="home"')}</section><details><summary>Belépés, mentés és dolgozóváltás</summary><dl class="help-list"><dt>Saját belépés</dt><dd>A saját neveddel és PIN-kódoddal lépj be. Dolgozóváltáskor a „Dolgozóváltás” gombbal zárd le a jelenlegi belépést. A nyitott ügyek megmaradnak.</dd><dt>Teendők</dt><dd>Itt látod a különálló átadásokat, a késéseket, a műszakokat és az ellenőrzésre váró ügyeket.</dd><dt>Rögzítés előtt</dt><dd>A felület összefoglalja a helyeket és a tételeket. Az ellenőrző képernyőn javíthatsz, vagy a műveletet megnevező gombbal véglegesíthetsz.</dd><dt>Piszkozat</dt><dd>A bevitelt a saját nevedhez mentjük. A mentés jelzi, hogy a közös rendszerben, ezen a készüléken vagy csak ebben az ablakban őrződik meg. Kapcsolat-visszatéréskor nincs automatikus készletkönyvelés.</dd><dt>Műszak</dt><dd>A ténylegesen működő pultnál indíts műszakot és jelöld az átvevőt. Műszakváltáskor add át a feladatot; a korábbi átadások továbbra is látszanak. A műszak végén számold meg a maradékot.</dd><dt>Téves kiadás</dt><dd>Ha az áru még nem indult el, a raktárfelelős indokkal visszavonhatja. Lezárt átadásnál új, az eredetihez kapcsolt helyesbítő mozgás szükséges; az előzmény nem törlődik.</dd></dl></details><details><summary>A termékek és a tesztkészlet eredete</summary><p>A termékek között szerepelnek a beküldött leltáríveken olvasható kódok, nevek és egységek. A régi papíros mennyiségeket nem vettük át. Minden induló készlet és a korábbi általános mintatermékek palackreferenciája kitalált tesztadat.</p><p>A nyomtatott termékkód még nem igazolt StoreHouse API-azonosító. Hiányzó karton- vagy palackátváltást nem találunk ki a névből; csak a termékhez megadott egységek választhatók.</p></details><details><summary>Mi működik most, és mi vár rendszerkapcsolatra?</summary><p>A rögzítés, ellenőrzés, névhez kötött előzmény és a műszakok a tesztüzemben kipróbálhatók. A közös kiszolgálós változat több készülék munkáját tárolja. Az önálló HTML helyi próba; a mentés lehetőségét a lap alján láthatod.</p><p>A webes alkalmazás a szállítólevél fotóját az eszközödön olvassa be. Az eredményt javíthatod, majd tételenként ellenőrzöd a terméket, a mennyiséget és a célhelyet. Az önálló HTML-ben a sorokat kézzel vagy beillesztéssel adhatod meg.</p><p>A valódi r_keeper / StoreHouse-kapcsolat és a helyszíni készlet még nincs bekötve. A kasszás fogyás később a meglévő rendszerből érkezik, ismételt levonás nélkül.</p></details><details><summary>Mit jelent a piros késési jelzés?</summary><p>A kiadástól számított 30 perc után a még nem igazolt ügy piros lesz. Ez nem jelent készlethiányt és nem igazolja automatikusan az árut. Részleges igazolás után a maradék raktárfelelősi eltérésrendezés.</p><p>A közös rendszerben a kiszolgáló órája adja az időpontokat. A kijelzés budapesti idő szerint történik.</p></details>${session.mode==='local'?`<details class="demo-controls"><summary>Késés kipróbálása várakozás nélkül</summary><p>A helyi tesztóra 31 perccel előrelép. Ez nem változtat készletet vagy igazolást.</p>${button('Helyi tesztóra: +31 perc','data-action="advance-demo-clock"','secondary')}</details><details class="demo-controls"><summary>A helyi teszt újrakezdése</summary><p>A helyi próba összes készletművelete és előzménye törlődik, és visszaáll a kezdeti tesztkészlet. A közös kiszolgálót ez nem érinti.</p><form id="reset-form">${check('confirmed','Törlöm a helyi teszt korábbi rögzítéseit.')}${submit('Helyi teszt újrakezdése')}</form></details>`:''}`;
 }
-const screens={login:loginView,review:reviewView,shifts:shiftsView,shiftDetail:shiftDetailView,home:homeView,receipt:receiptView,issue:moveCreateView,return:moveCreateView,move:moveDetailView,stock:stockView,waste:wasteView,wasteDetail:wasteDetailView,count:countStartView,countDetail:countDetailView,history:historyView,help:helpView};
+const screens={login:loginView,review:reviewView,shifts:shiftsView,shiftDetail:shiftDetailView,home:homeView,receipt:receiptView,issue:moveCreateView,return:moveCreateView,move:moveDetailView,bottles:bottleSettingsView,stock:stockView,waste:wasteView,wasteDetail:wasteDetailView,count:countStartView,countDetail:countDetailView,history:historyView,help:helpView};
 function draftKey(form) {
+  if(form.id==='bottle-calibration-form')return `bottle-${form.dataset.product}`;
   if(form.id==='move-form')return `move-${form.dataset.kind}`;
   if(form.id==='move-receive-form')return `receive-${selectedId}`;
   if(form.id==='move-resolve-form')return `resolve-${selectedId}`;
   if(form.id==='move-cancel-form')return `cancel-${selectedId}`;
-  if(form.id==='count-submit-form')return `count-${selectedId}`;
-  if(form.id==='count-approve-form')return `count-approve-${selectedId}`;
+  if(form.id==='count-submit-form')return `count-${form.dataset.countId||selectedId}`;
+  if(form.id==='count-approve-form')return `count-approve-${form.dataset.countId||selectedId}`;
   if(form.id==='count-cancel-form')return `count-cancel-${selectedId}`;
   if(form.id==='shift-handover-form')return `handover-${selectedId}`;
   return form.id;
@@ -386,7 +818,7 @@ function remember(form,save=true) {
   if(form.id==='move-form')drafts[key]._lineCount=lineCounts[form.dataset.kind];
   if(form.id==='receipt-form')drafts[key]._lineCount=lineCounts.receipt;
   drafts[key]._view=view;
-  drafts[key]._selectedId=selectedId;
+  drafts[key]._selectedId=form.dataset.countId||selectedId;
   if(save){
     clearTimeout(draftTimers.get(key));
     draftMessage='Piszkozat mentése…';draftError=false;updateStatus();
@@ -466,6 +898,7 @@ function updateDraftConflict() {
   section.innerHTML=`<h2>Másik készüléken is módosították ezt a piszkozatot</h2><p>Hasonlítsd össze a két változatot. Egyiket sem írtuk felül automatikusan; válassz, melyikkel folytatod.</p><div class="draft-compare"><section><h3>Saját bevitelem ezen a készüléken</h3>${draftVersionSummary(drafts[key])}${button('A saját bevitelemet mentem',`data-draft-choice="device" data-draft-key="${esc(key)}" data-draft-revision="${saved.revision}"`,'secondary')}</section><section><h3>A közös rendszerben mentett változat</h3>${draftVersionSummary(saved.serverValue)}${button('A közös piszkozatot használom',`data-draft-choice="server" data-draft-key="${esc(key)}" data-draft-revision="${saved.revision}"`,'secondary')}</section></div>`;
 }
 async function lockExpiredSession() {
+  receiptImportText='';
   await flushDrafts();
   loginSuggestion=actor.id;session.authenticated=false;review=null;view='login';render(true);
 }
@@ -479,9 +912,12 @@ function updateStatus() {
   clock.textContent=connection.demoClockOffsetMinutes?`Előreléptetett helyi tesztóra: +${connection.demoClockOffsetMinutes} perc.`:'';
   updateDraftConflict();
   status.hidden=!session.authenticated;
-  status.className=`connection-status${connectionError?' connection-error':''}`;
-  status.innerHTML=session.authenticated?`<strong>${session.mode==='server'?'Közös tesztüzem':'Helyi tesztüzem'}</strong><span>${esc(connectionError||session.storage?.label||'')}</span><span>StoreHouse / r_keeper: nincs összekötve</span>${connection.lastSuccessfulAt?`<span>Utolsó frissítés: ${timeTag(connection.lastSuccessfulAt,true)}</span>`:''}`:'';
-  draft.hidden=!session.authenticated||!draftMessage;
+  status.innerHTML=session.authenticated?`<strong>${session.mode==='server'?'Közös tesztüzem':'Helyi tesztüzem'}</strong>${session.mode==='local'?`<span>${esc(session.storage?.label||'')}</span>`:''}${connection.lastSuccessfulAt?`<span>Utolsó frissítés: ${timeTag(connection.lastSuccessfulAt,true)}</span>`:''}`:'';
+  const warning=document.querySelector('#connection-warning');
+  const temporary=session.authenticated&&session.mode==='local'&&!session.storage?.persistent;
+  warning.hidden=!session.authenticated||(!connectionError&&!temporary);
+  warning.textContent=connectionError||(temporary?'Ebben az ablakban a böngésző nem engedélyezi a tartós mentést. Bezáráskor elvesznek az itt rögzített tesztadatok.':'');
+  draft.hidden=!session.authenticated||!draftMessage||(!draftError&&!app.querySelector('form')&&view!=='review');
   draft.textContent=draftMessage;
   draft.className=`draft-status${draftError?' draft-error':''}`;
   pending.hidden=!session.authenticated||!next;
@@ -489,23 +925,35 @@ function updateStatus() {
   if(next&&pending.renderSignature!==pendingSignature)pending.innerHTML=`<strong>Egy beküldés eredményét még ellenőrizni kell.</strong><p>A válasz nem érkezett meg biztosan. Új műveletet addig ne indíts; az eredeti beküldés azonosítója megmaradt.</p><div class="actions">${button('Ellenőrzöm a beküldés eredményét','data-action="check-pending"','secondary')}${pending.dataset.missing==='true'?button('Az eredeti beküldést megismétlem','data-action="retry-pending"','secondary'):''}</div>`;
   if(!next)pending.dataset.missing='false';
   pending.renderSignature=pendingSignature;
-  document.querySelector('.page-footer').textContent=session.mode==='server'?'Közös tesztadatok: az ügyek és az előzmények a kiszolgálón megmaradnak. A PDF terméknevei mellett minden készletmennyiség próbaadat.':session.storage?.persistent?'Helyi tesztadatok: ezen a böngészőn megmaradnak. Másik készülékkel a közös kiszolgálós változatot használd.':'Ebben az előnézetben a tárolás nem engedélyezett. Az adatok csak az ablak bezárásáig maradnak meg.';
+  document.querySelector('#storage-note').textContent=session.mode==='server'?'Próbakészlet. A rögzített műveletek a közös tesztadatbázisba kerülnek. Az éles StoreHouse-kapcsolat még nincs bekötve.':session.storage?.persistent?'Próbakészlet. Az adatok ebben a böngészőben maradnak.':'Helyi próba. Az adatok csak az ablak bezárásáig maradnak meg.';
 }
 function refreshLines() {
+  const receipt=app.querySelector('#receipt-form');
+  if(receipt)refreshReceiptDuplicate(receipt);
   app.querySelectorAll('[data-line]').forEach(row=>{
     const index=row.dataset.line,form=row.closest('form');
     const p=product(form.elements.namedItem(`product-${index}`).value),output=row.querySelector('[data-line-summary]');
-    if(!p){output.textContent='Válaszd ki az árut és a mennyiséget.';return;}
+    if(!p){output.textContent='';return;}
     const raw=form.elements.namedItem(`quantity-${index}`).value;
     let text='';
-    try{if(raw!=='')text=`Ez összesen ${amount(p.id,convertQuantity(p,Number(raw),form.elements.namedItem(`unit-${index}`).value))}. `;}catch(error){text=error.message+' ';}
+    try{if(raw!==''){
+      const unit=form.elements.namedItem(`unit-${index}`).value;
+      const converted=amount(p.id,convertQuantity(p,Number(raw),unit));
+      text=form.id==='receipt-form'?`Készletre kerül: ${converted}. `:`Ez összesen ${converted}. `;
+      if(form.id==='receipt-form'){
+        const doc=form.elements.namedItem(`documentQuantity-${index}`).value;
+        if(doc!==''){
+          const diff=Number(raw)-Number(doc);
+          if(diff)text+=`${diff<0?'Hiányzik':'Többlet'}: ${fmt(Math.abs(diff))} ${unitLabel(unit)}. `;
+        }
+      }
+    }}catch(error){text=error.message+' ';}
     if(form.id==='move-form')text+=`A kiadó helyen elérhető: ${amount(p.id,stockAt(state,form.elements.namedItem('from').value,p.id))}. `;
     if(p.needsReview)text+='A forrásban javítás vagy bizonytalan adat szerepel: a nyomtatott terméket ellenőrizd. ';
-    if(p.sourceCode)text+='A PDF-ből származó termék; a mennyiség tesztadat.';
     output.textContent=text||'Add meg a mennyiséget.';
   });
-  const progress=app.querySelector('#count-progress');
-  if(progress){const fields=[...app.querySelectorAll('#count-submit-form input[name^="actual-"]')];progress.textContent=`${fields.filter(f=>f.value!=='').length} / ${fields.length} termék mennyisége megadva.`;}
+  const countForm=app.querySelector('#count-submit-form');
+  if(countForm)refreshCountRows(countForm);
 }
 function refreshBacklog() {
   const form=app.querySelector('#move-form'),output=app.querySelector('#move-backlog');
@@ -515,14 +963,19 @@ function refreshBacklog() {
 }
 function refreshDashboardQueue() {
   const queue=app.querySelector('#transfer-groups');if(!queue)return;
+  const markup=transferGroups();
+  if(queue.dashboardMarkup===markup)return;
   const focused=queue.contains(document.activeElement)?document.activeElement.dataset.moveId:null;
-  queue.innerHTML=transferGroups();
+  queue.innerHTML=markup;
+  queue.dashboardMarkup=markup;
   if(focused)queue.querySelector(`[data-move-id="${focused}"]`)?.focus({preventScroll:true});
 }
 function refreshTimedAreas() {
   if(!session.authenticated)return;
   if(view==='home'){
     const values=dashboardValues();
+    const late=app.querySelector('[data-late-total]');
+    if(late){late.hidden=!values.overdue;late.textContent=`${values.overdue} késik`;}
     app.querySelectorAll('[data-metric]').forEach(el=>{const key=el.dataset.metric;el.dataset.value=values[key];el.querySelector('strong').textContent=values[key];el.classList.toggle('has-overdue',key==='overdue'&&values[key]>0);});
     refreshDashboardQueue();
   }else{
@@ -534,11 +987,18 @@ function refreshTimedAreas() {
 }
 function render(focus=false) {
   document.querySelector('#actor-name').textContent=session.authenticated?actor.name:'Nincs bejelentkezve';
-  document.querySelector('#actor-place').textContent=session.authenticated?(actor.role==='manager'?'Raktárfelelős · minden hely':actor.location):'Személyes belépés szükséges';
-  document.querySelector('#lock-session').hidden=!session.authenticated;
+  const receiverContext=actor.name.endsWith(' · '+actor.location)?'Átvevő':`Átvevő · ${actor.location}`;
+  document.querySelector('#actor-place').textContent=actor.role==='manager'?'Minden készlethely':receiverContext;
+  document.querySelector('.session').hidden=!session.authenticated;
   document.querySelector('#nav').hidden=!session.authenticated;
   if(!session.authenticated)view='login';
+  disposeReceiptOcr?.();
+  disposeReceiptOcr=null;
   app.innerHTML=screens[view]();
+  if(view==='stock')filterStockRows();
+  if(view==='receipt')disposeReceiptOcr=attachReceiptOcr(app.querySelector('#receipt-ocr-tools'),app.querySelector('#receipt-import-text'),session.mode==='server');
+  document.body.dataset.screen=view;
+  document.title=(app.querySelector('h1')?.textContent||'Teendők')+' · Tordasi Raktár';
   app.querySelectorAll('form').forEach(form=>form.dataset.revision=String(revision));
   document.querySelectorAll('#nav [data-view]').forEach(b=>{const target=['stock','history','help'].includes(view)?view:'home';if(b.dataset.view===target)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
   refreshLines();refreshTimedAreas();updateStatus();
@@ -553,7 +1013,7 @@ function numeric(data,name) {
   const raw=data.get(name);if(typeof raw!=='string'||!raw.trim())throw new Error('Add meg az összes szükséges mennyiséget.');
   const n=Number(raw.replace(',','.'));if(!Number.isFinite(n))throw new Error('Érvényes számot adj meg.');return n;
 }
-function linesFrom(form,data) {return [...form.querySelectorAll('[data-line]')].map(row=>{const i=row.dataset.line;return {productId:data.get(`product-${i}`),quantity:numeric(data,`quantity-${i}`),unit:data.get(`unit-${i}`),...(form.id==='receipt-form'?{destination:data.get(`destination-${i}`),checked:data.has(`checked-${i}`)}:{})};});}
+function linesFrom(form,data) {return [...form.querySelectorAll('[data-line]')].map(row=>{const i=row.dataset.line;return {productId:data.get(`product-${i}`),quantity:numeric(data,`quantity-${i}`),unit:data.get(`unit-${i}`),...(form.id==='receipt-form'?{entryMethod:data.get(`source-${i}`)?'import-reviewed':'manual',documentQuantity:numeric(data,`documentQuantity-${i}`),destination:data.get(`destination-${i}`),checked:data.has(`checked-${i}`)}:{})};});}
 function setBusy(value) {busy=value;document.querySelectorAll('button').forEach(b=>b.disabled=value);document.querySelector('#app').setAttribute('aria-busy',String(value));}
 function startReview(form,action,after) {
   review={action,after,key:draftKey(form),returnView:view,selectedId,expectedRevision:Number(form.dataset.revision)};
@@ -581,22 +1041,25 @@ async function signOut(suggested='',resume=null) {
   remember(app.querySelector('form'));
   await flushDrafts();
   try{await runtime.logout();}catch(error){notify(error.message,true);return;}
+  receiptImportText='';
   session.authenticated=false;drafts={};savedDrafts={};draftMessage='';draftWrites.clear();review=null;
-  loginSuggestion=suggested;resumeAfterLogin=resume;view='login';render(true);
+  loginSuggestion=suggested;resumeAfterLogin=resume;view='login';feedback.replaceChildren();render(true);
 }
 async function processForm(form) {
   if(!form||busy)return;
-  if(form.id==='count-submit-form'&&[...form.querySelectorAll('input[name^="actual-"]')].some(f=>!f.value)){const search=app.querySelector('#count-search');if(search)search.value='';filterCountRows('');}
-  if(!form.reportValidity())return;
+  if(form.id==='count-submit-form'){
+    if(!validateCountEntries(form))return;
+  }else if(!form.reportValidity())return;
   const data=new FormData(form);
   if(form.id==='login-form'){
     setBusy(true);
     try{
       applySnapshot(await runtime.login(data.get('userId'),data.get('pin')));
       const loaded=await runtime.loadDrafts();drafts=loaded.drafts||{};savedDrafts=loaded.saved||{};restoreLineCounts();draftError=Object.values(savedDrafts).some(s=>s.conflict);draftMessage=draftError?'Egy piszkozatot másik készüléken is módosítottak. Ellenőrizd a beviteledet; nem írtuk felül automatikusan.':Object.keys(drafts).length?'A saját korábbi piszkozataid visszatöltve.':'';
+      stockPage=0;stockSearch='';stockCategory='';
       stockLocation=actor.role==='receiver'?actor.location:'Fő raktár';
       view=resumeAfterLogin?.view||'home';selectedId=resumeAfterLogin?.selectedId||null;resumeAfterLogin=null;review=null;
-      render(true);notify(`Beléptél: ${actor.name}. A rögzítések a saját nevedhez tartoznak.`);
+      feedback.replaceChildren();render(true);
     }catch(error){notify(error.message,true);}finally{setBusy(false);}return;
   }
   remember(form);await flushDrafts();
@@ -604,7 +1067,28 @@ async function processForm(form) {
   try{
     let action,after;
     switch(form.id){
-      case 'receipt-form': {const lines=linesFrom(form,data);action={type:'RECEIPT',supplier:data.get('supplier'),document:data.get('document'),lines};after=()=>{lineCounts.receipt=1;stockLocation=lines[0].destination;view='stock';};break;}
+      case 'bottle-calibration-form':{
+        const productId=form.dataset.product;
+        const trial={bottleType:data.get('bottleType')};
+        for(const field of ['emptyGrams','fullGrams','volumeMl','knownMl','trialGrams','toleranceMl'])trial[field]=numeric(data,field);
+        const result=bottleTrial(product(productId),trial);
+        if(!result.passes)throw new Error(`A mérlegből számított mennyiség ${fmt(result.calculatedMl)} ml. A próba eltérése ${fmt(result.errorMl)} ml, a megadott tűrés ${fmt(result.toleranceMl)} ml. Ellenőrizd a mérést.`);
+        action={type:'BOTTLE_CALIBRATE',productId,trial};
+        after=()=>{selectedId=productId;view='bottles';};break;
+      }
+      case 'receipt-form': {
+        const lines=linesFrom(form,data);
+        for(const [index,line] of lines.entries()){
+          try{
+            const p=product(line.productId);
+            convertQuantity(p,line.documentQuantity,line.unit);
+            convertQuantity(p,line.quantity,line.unit);
+          }catch(error){throw new Error(`${index+1}. sor: ${error.message}`);}
+        }
+        action={type:'RECEIPT',supplier:data.get('supplier'),document:data.get('document'),lines};
+        after=()=>{lineCounts.receipt=1;receiptImportText='';stockLocation=lines.find(l=>l.quantity>0)?.destination||lines[0].destination;view='stock';};
+        break;
+      }
       case 'product-form':action={type:'ADD_PRODUCT',name:data.get('name'),sourceCode:data.get('sourceCode')||undefined,category:data.get('category')||undefined,baseUnit:data.get('baseUnit'),packUnit:data.get('packUnit'),packSize:numeric(data,'packSize'),countInShift:data.has('countInShift')};after=()=>{view='receipt';};break;
       case 'move-form':{const kind=form.dataset.kind;action={type:'MOVE_CREATE',kind,from:data.get('from'),to:data.get('to'),lines:linesFrom(form,data),...(data.get('correctsMoveId')?{correctsMoveId:data.get('correctsMoveId'),reason:data.get('reason')}: {})};after=()=>{lineCounts[kind]=1;selectedId=state.moves.at(-1).id;stockLocation=data.get('from');view='move';};break;}
       case 'move-receive-form':{const m=record(state.moves);action={type:'MOVE_RECEIVE',id:m.id,received:m.lines.map((_,i)=>numeric(data,`received-${i}`))};after=()=>{stockLocation=m.to;view='move';};break;}
@@ -617,7 +1101,12 @@ async function processForm(form) {
       case 'count-approve-form':action={type:'COUNT_APPROVE',id:selectedId,adjustment:data.get('adjustment'),reason:data.get('reason')};after=()=>{view='countDetail';};break;
       case 'count-cancel-form':action={type:'COUNT_CANCEL',id:selectedId,reason:data.get('reason')};after=()=>{view='countDetail';};break;
       case 'count-include-form':action={type:'COUNT_INCLUDE_PRODUCTS',id:selectedId,productIds:[data.get('product-include')]};after=()=>{view='countDetail';};break;
-      case 'shift-open-form':action={type:'SHIFT_OPEN',location:data.get('location'),assigneeId:data.get('assigneeId'),deputyId:data.get('deputyId')||undefined};after=()=>{selectedId=state.shifts.at(-1).id;view='shiftDetail';};break;
+      case 'shift-open-form':{
+        const resumeMove=form.closest('[data-resume-move]')?.dataset.resumeMove;
+        action={type:'SHIFT_OPEN',location:data.get('location'),assigneeId:data.get('assigneeId'),deputyId:data.get('deputyId')||undefined};
+        after=()=>{selectedId=resumeMove||state.shifts.at(-1).id;view=resumeMove?'move':'shiftDetail';};
+        break;
+      }
       case 'shift-handover-form':action={type:'SHIFT_HANDOVER',id:selectedId,assigneeId:data.get('assigneeId'),deputyId:data.get('deputyId')||undefined,reason:data.get('reason')};after=()=>{view='shiftDetail';};break;
       case 'reset-form':applySnapshot(await runtime.reset());drafts={};savedDrafts={};draftMessage='';demoClockOffset=0;transferFilter='all';Object.keys(lineCounts).forEach(k=>lineCounts[k]=1);selectedId=null;view='home';render(true);notify('A helyi tesztadatok alaphelyzetbe álltak.');return;
       default:return;
@@ -626,30 +1115,115 @@ async function processForm(form) {
   }catch(error){notify(error.message,true);}
 }
 function filterStockRows() {
-  app.querySelectorAll('#stock-table [data-product-id]').forEach(row=>{const p=product(row.dataset.productId);row.hidden=(!normalized(productLabel(p)).includes(normalized(stockSearch)))||(stockCategory&&p.category!==stockCategory);});
+  const body=app.querySelector('#stock-table tbody');
+  if(!body)return;
+  const pageSize=20;
+  const terms=normalized(stockSearch).split(/\s+/).filter(Boolean);
+  const matches=state.products.filter(p=>(!stockCategory||p.category===stockCategory)&&terms.every(term=>normalized(productLabel(p)).includes(term)));
+  stockPage=Math.max(0,Math.min(stockPage,Math.ceil(matches.length/pageSize)-1));
+  const start=stockPage*pageSize;
+  const loc=stockLocation;
+  body.innerHTML=matches.slice(start,start+pageSize).map(p=>`<tr data-product-id="${p.id}"><th scope="row">${esc(p.name)}<span class="table-detail">${esc(p.category||'Általános mintatermék')}${p.needsReview?' · forrásadat ellenőrzendő':''}</span></th><td>${esc(p.sourceCode||'Minta')}</td><td data-quantity="${stockAt(state,loc,p.id)}">${fmt(stockAt(state,loc,p.id))}</td><td>${esc(unitLabel(p.baseUnit))}</td></tr>`).join('');
+  app.querySelector('#stock-range').textContent=matches.length?`Termékek: ${start+1}–${Math.min(start+pageSize,matches.length)} / ${matches.length}`:'Nincs találat. Próbálj másik nevet vagy termékkódot.';
+  app.querySelector('[data-stock-page="-1"]').hidden=stockPage===0;
+  app.querySelector('[data-stock-page="1"]').hidden=start+pageSize>=matches.length;
+}
+function countEntryProblem(value,productId) {
+  const raw=String(value??'').trim();
+  if(!raw)return 'Írd be a megszámolt mennyiséget. Ha nincs a termékből, írj nullát.';
+  if(!/^(?:\d+(?:[.,]\d*)?|[.,]\d+)$/.test(raw))return 'Adj meg nullát vagy pozitív mennyiséget.';
+  const p=product(productId);
+  try { convertQuantity(p,Number(raw.replace(',','.')),p.baseUnit); } catch(error) { return error.message; }
+  return '';
+}
+function countEntryReady(input,productId) {
+  input.setCustomValidity(countEntryProblem(input.value,productId));
+  return input.validity.valid;
+}
+function refreshCountRows(form,keepEditing=true) {
+  const group=form.dataset.countList;
+  const search=normalized(app.querySelector('#count-search').value.trim());
+  const active=keepEditing?(form.countEditingRow||document.activeElement?.closest('.count-row')):null;
+  const rows=form.querySelectorAll('.count-row');
+  let counted=0,shown=0;
+  rows.forEach(row=>{
+    const input=row.querySelector('input[name^="actual-"]');
+    const ready=countEntryReady(input,row.dataset.productId);
+    if(ready)counted++;
+    const inGroup=!group||(group==='counted')===ready||row===active;
+    row.hidden=!inGroup||!row.dataset.countSearch.includes(search);
+    if(!row.hidden)shown++;
+  });
+  const remaining=rows.length-counted;
+  const progress=app.querySelector('#count-progress');
+  const summary=`${counted} / ${rows.length} tétel megszámolva`;
+  if(progress.textContent!==summary)progress.textContent=summary;
+  const meter=app.querySelector('#count-meter');
+  meter.max=Math.max(1,rows.length);meter.value=counted;
+  app.querySelectorAll('[data-count-group]').forEach(btn=>{
+    const key=btn.dataset.countGroup;
+    btn.setAttribute('aria-pressed',String(key===group));
+    btn.querySelector('[data-group-size]').textContent=key==='counted'?counted:remaining;
+  });
+  const empty=form.querySelector('#count-empty');
+  empty.hidden=shown>0;
+  if(!shown)empty.textContent=search?'Nincs találat ebben a listában.':group==='counted'?'Még nincs megadott mennyiség.':'Minden tételt megszámoltál. Ellenőrizheted a leadandó mennyiségeket.';
+}
+function validateCountEntries(form) {
+  refreshCountRows(form);
+  const invalid=[...form.querySelectorAll('input[name^="actual-"]')].find(input=>!input.validity.valid);
+  if(!invalid)return true;
+  app.querySelector('#count-search').value='';
+  if(form.dataset.countList)form.dataset.countList='remaining';
+  refreshCountRows(form,false);
+  invalid.focus();
+  invalid.reportValidity();
+  return false;
 }
 function filterCountRows(search) {
-  app.querySelectorAll('.count-row[data-product-id], #count-products [data-product-id]').forEach(row=>{row.hidden=!normalized(productLabel(product(row.dataset.productId))).includes(normalized(search));});
+  const form=app.querySelector('#count-submit-form');
+  if(form){form.countEditingRow=null;refreshCountRows(form,false);return;}
+  app.querySelectorAll('#count-products [data-product-id]').forEach(row=>{row.hidden=!normalized(productLabel(product(row.dataset.productId))).includes(normalized(search));});
 }
+// Moving a finished row during pointer-down can move the intended button
+// between press and release. Settle the list after the click or keyboard tab.
+function settleCountEdit() {
+  const form=app.querySelector('form[data-count-list]');
+  if(!form?.countEditingRow)return;
+  const row=document.activeElement?.closest('.count-row');
+  if(row!==form.countEditingRow){form.countEditingRow=row;refreshCountRows(form);}
+}
+app.addEventListener('click',settleCountEdit);
+app.addEventListener('keyup',event=>{if(event.key==='Tab')settleCountEdit();});
 app.addEventListener('input',event=>{
+  if(event.target.closest('#receipt-ocr-tools'))return;
+  if(event.target.id==='receipt-import-text'){receiptImportText=event.target.value;return;}
   const form=event.target.closest('form'),row=event.target.closest('[data-line]');
   if(form?.id==='login-form')return;
+  if(form?.dataset.countList)form.countEditingRow=event.target.closest('.count-row');
   if(row&&form.id==='receipt-form'&&!event.target.name.startsWith('checked-'))row.querySelector('[type="checkbox"]').checked=false;
   if(event.target.dataset.productSearch)refreshProductOptions(event.target);
-  if(event.target.id==='stock-search'){stockSearch=event.target.value;filterStockRows();return;}
+  if(event.target.id==='stock-search'){stockSearch=event.target.value;stockPage=0;filterStockRows();return;}
   if(event.target.id==='count-search'){filterCountRows(event.target.value);return;}
   if(event.target.id==='history-search'){historyFilters.search=event.target.value;filterHistoryRows();return;}
   remember(form);refreshLines();
 });
 app.addEventListener('change',event=>{
+  if(event.target.closest('#receipt-ocr-tools'))return;
+  if(event.target.id==='receipt-import-text')return;
   const form=event.target.closest('form'),row=event.target.closest('[data-line]');
   if(form?.id==='login-form')return;
   if(event.target.dataset.productCategory)refreshProductOptions(event.target);
   if(row&&event.target.name.startsWith('product-')){const p=product(event.target.value);const unit=form.elements.namedItem(`unit-${row.dataset.line}`);unit.innerHTML=p?Object.keys(p.units).map(u=>option(u,unitLabel(u),p.baseUnit)).join(''):option('','Előbb válassz terméket','');}
   if(form?.id==='waste-form'&&event.target.name==='productId'){const p=product(event.target.value);form.elements.namedItem('unit').innerHTML=p?Object.keys(p.units).map(u=>option(u,unitLabel(u),p.baseUnit)).join(''):option('','Előbb válassz terméket','');}
   if(form?.id==='count-start-form'&&event.target.name==='kind')app.querySelector('#count-products').hidden=event.target.value!=='partial';
+  if(event.target.id==='bottle-settings-product'){
+    const oldForm=app.querySelector('#bottle-calibration-form');
+    if(oldForm)remember(oldForm);
+    selectedId=event.target.value;render();return;
+  }
   if(event.target.id==='stock-location'){stockLocation=event.target.value;render();return;}
-  if(event.target.id==='stock-category'){stockCategory=event.target.value;filterStockRows();return;}
+  if(event.target.id==='stock-category'){stockCategory=event.target.value;stockPage=0;filterStockRows();return;}
   if(event.target.dataset.historyFilter){historyFilters[event.target.dataset.historyFilter]=event.target.value;filterHistoryRows();return;}
   remember(form);refreshLines();
   if(form?.id==='shift-open-form'&&event.target.name==='location'){delete drafts['shift-open-form'].assigneeId;delete drafts['shift-open-form'].deputyId;render();return;}
@@ -658,10 +1232,23 @@ app.addEventListener('change',event=>{
 document.addEventListener('click',async event=>{
   const target=event.target.closest('button');if(!target||target.matches(':disabled')||busy)return;
   if(target.type==='submit'&&target.form){event.preventDefault();await processForm(target.form);return;}
+  if(target.dataset.stockPage){stockPage+=Number(target.dataset.stockPage);filterStockRows();app.querySelector('#stock-table caption')?.focus();return;}
+  if(target.dataset.countGroup){
+    const form=app.querySelector('#count-submit-form');
+    form.dataset.countList=target.dataset.countGroup;
+    form.countEditingRow=null;
+    refreshCountRows(form,false);
+    return;
+  }
   if(target.dataset.action==='lock'){await signOut();return;}
-  if(target.dataset.openTablet||target.hasAttribute('data-open-manager')){const who=session.users.find(u=>target.hasAttribute('data-open-manager')?u.role==='manager':u.role==='receiver'&&u.location===target.dataset.openTablet);await signOut(who?.id||'',{view,selectedId});return;}
+  if(target.dataset.openTablet||target.hasAttribute('data-open-manager')){
+    const users=target.hasAttribute('data-open-manager')?session.users.filter(u=>u.role==='manager'):eligibleUsers(target.dataset.openTablet);
+    const who=users.find(u=>u.id===target.dataset.suggestUser)||users[0];
+    await signOut(who?.id||'',{view,selectedId});return;
+  }
   if(target.dataset.action==='confirm-review'&&review){await commit(review.action,review.after,review.key,review.expectedRevision);return;}
   if(target.dataset.action==='edit-review'&&review){view=review.returnView;selectedId=review.selectedId;review=null;render(true);return;}
+  if(target.dataset.priorityKind){openRecord(target.dataset.priorityKind,target.dataset.priorityId);return;}
   if(target.dataset.transferFilter){transferFilter=target.dataset.transferFilter;refreshDashboardQueue();app.querySelectorAll('[data-transfer-filter]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.transferFilter===transferFilter));return;}
   if(target.dataset.view){navigate(target.dataset.view);return;}
   if(target.dataset.moveId){openRecord('move',target.dataset.moveId);return;}
@@ -692,6 +1279,8 @@ document.addEventListener('click',async event=>{
       return;
     }
     if(target.dataset.action==='advance-demo-clock'){applySnapshot(await runtime.advanceClock(31));demoClockOffset=0;view='home';render(true);notify('A helyi tesztóra 31 perccel előrébb jár. A készlet és az igazolások nem változtak.');return;}
+    if(target.dataset.action==='import-receipt'){insertReceiptRows(target.closest('form'));return;}
+    if(target.hasAttribute('data-remove-receipt-line')){removeReceiptLine(target.closest('form'),Number(target.dataset.removeReceiptLine));return;}
     if(target.dataset.action==='add-line'||target.dataset.action==='remove-line'){
       remember(app.querySelector('form'));const kind=view==='receipt'?'receipt':view;
       if(target.dataset.action==='add-line')lineCounts[kind]++;
@@ -700,14 +1289,25 @@ document.addEventListener('click',async event=>{
     }
     if(target.dataset.action==='sales'){await commit({type:'DEMO_SALES',batchId:'demo-sales-1'},()=>{view='stock';});return;}
     if(target.dataset.bottleProduct){
-      const p=product(target.dataset.bottleProduct),form=target.closest('form'),data=new FormData(form);const closed=numeric(data,`closed-${p.id}`);
-      if(!Number.isInteger(closed)||closed<0)throw new Error('A bontatlan palackok száma nem negatív egész szám legyen.');
-      const weights=String(data.get(`weights-${p.id}`)||'').trim();const opened=weights?weights.split(/[\n;]+/).map(v=>Number(v.trim().replace(',','.'))).reduce((sum,w)=>sum+measuredVolumeLiters(w,p.bottleReference),0):0;
-      const total=Number((closed*p.bottleReference.volumeMl/1000+opened).toFixed(6));form.elements.namedItem(`actual-${p.id}`).value=total;remember(form);refreshLines();notify(`${p.name}: összesen ${fmt(total)} liter került a megszámolt mennyiséghez.`);return;
+      const p=product(target.dataset.bottleProduct), form=target.closest('form'), data=new FormData(form);
+      const groups=target.closest('.bottle-measure').querySelectorAll('[data-bottle-reference]');
+      let total=0, entered=false;
+      for(const group of groups){
+        const suffix=group.dataset.bottleFields;
+        const closed=String(data.get(`closed-${suffix}`)||'').trim();
+        const weights=String(data.get(`weights-${suffix}`)||'').split(/[\n;]+/).map(v=>v.trim()).filter(Boolean);
+        if(!closed&&!weights.length)continue;
+        entered=true;
+        total+=bottleCountQuantity(p,group.dataset.bottleReference,closed?Number(closed):0,weights.map(v=>Number(v.replace(',','.'))));
+      }
+      if(!entered)throw new Error('Írd be a palackok számát vagy a bontott palackok tömegét. Üres készletnél írj nullát.');
+      total=convertQuantity(p,total,p.baseUnit);
+      form.elements.namedItem(`actual-${p.id}`).value=total;
+      remember(form);refreshLines();notify(`${p.name} · ${fmt(total)} ${unitLabel(p.baseUnit)} került a megszámolt mennyiséghez.`);return;
     }
   }catch(error){if(error.snapshot)applySnapshot(error.snapshot);notify(error.message,true);updateStatus();}finally{setBusy(false);}
 });
-function pendingDraftKey(action) {if(!action)return null;return ({RECEIPT:'receipt-form',MOVE_CREATE:`move-${action.kind}`,MOVE_RECEIVE:`receive-${action.id}`,MOVE_RESOLVE:`resolve-${action.id}`,MOVE_CANCEL:`cancel-${action.id}`,WASTE_REPORT:'waste-form',COUNT_START:'count-start-form',COUNT_SUBMIT:`count-${action.id}`,COUNT_APPROVE:`count-approve-${action.id}`,SHIFT_OPEN:'shift-open-form',SHIFT_HANDOVER:`handover-${action.id}`})[action.type]||null;}
+function pendingDraftKey(action) {if(!action)return null;return ({BOTTLE_CALIBRATE:`bottle-${action.productId}`,RECEIPT:'receipt-form',MOVE_CREATE:`move-${action.kind}`,MOVE_RECEIVE:`receive-${action.id}`,MOVE_RESOLVE:`resolve-${action.id}`,MOVE_CANCEL:`cancel-${action.id}`,WASTE_REPORT:'waste-form',COUNT_START:'count-start-form',COUNT_SUBMIT:`count-${action.id}`,COUNT_APPROVE:`count-approve-${action.id}`,SHIFT_OPEN:'shift-open-form',SHIFT_HANDOVER:`handover-${action.id}`})[action.type]||null;}
 app.addEventListener('submit',event=>{event.preventDefault();processForm(event.target);});
 let polling=false;
 async function refreshSharedState() {
@@ -715,7 +1315,8 @@ async function refreshSharedState() {
   polling=true;
   try{
     const previous=revision;applySnapshot(await runtime.refresh());
-    if(previous!==revision&&!app.querySelector('form')&&view!=='review')render();
+    const editing=Array.from(app.querySelectorAll('form')).some(form=>view!=='move'||!form.closest('details:not([open])'));
+    if(previous!==revision&&!editing&&view!=='review')render();
     else if(previous!==revision){connectionError='Új adat érkezett. Beküldés előtt ellenőrizd a friss állapotot; a beviteled megmaradt.';}
   }catch(error){connectionError=error.message;if(['UNAUTHORIZED','SESSION_CHANGED'].includes(error.code))await lockExpiredSession();}
   finally{polling=false;refreshTimedAreas();updateStatus();}
