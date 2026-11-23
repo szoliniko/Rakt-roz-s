@@ -4,31 +4,25 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
-  <meta name="description" content="Összefüggő, közös készlettel kipróbálható raktári munkafolyamatok.">
-  <title>Raktár – a napi munka</title>
+  <meta name="description" content="A Tordasi Élményfalu közös raktári munkafelülete.">
+  <title>Tordasi Raktár · Teendők</title>
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="shell.css">
   <link rel="stylesheet" href="dashboard.css">
   <link rel="stylesheet" href="move-detail.css">
+  <link rel="stylesheet" href="count-work.css">
+  <link rel="stylesheet" href="workplace.css">
   <script type="module" src="app.mjs"></script>
 </head>
 <body>
   <a class="skip-link" href="#app">Ugrás a feladathoz</a>
-  <header class="site-header">
-    <div class="masthead-inner">
-      <button type="button" class="wordmark" data-view="home" aria-label="Tordasi Raktár – kezdőlap">
-        <svg viewBox="0 0 40 40" width="37" height="37" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="m4 14 16-9 16 9v20H4zM4 14h32M10 34V20h20v14M10 26h20M20 20v6M16 26v8M24 26v8"/></svg>
-        Tordasi Raktár
-      </button>
-      <span class="mode-label">Tesztüzem</span>
-      <div class="session" hidden><div class="session-who"><strong id="actor-name"></strong><span id="actor-place"></span></div>
-        <button type="button" id="lock-session" class="session-lock" data-action="lock" title="A tablet zárolása és másik dolgozó belépése">Dolgozóváltás</button>
-      </div>
-    </div>
-  </header>
-  <nav id="nav" class="navigation" aria-label="Főmenü" hidden><button type="button" data-view="home" aria-current="page">Teendők</button><button type="button" data-view="stock">Készlet</button><button type="button" data-view="history">Előzmények</button><button type="button" data-view="help">Segítség</button></nav>
-  <main><div id="demo-clock-notice" class="notice warning" hidden></div><div id="connection-warning" class="notice danger" role="status" hidden></div><div id="pending-command" class="notice warning" role="status" hidden></div><section id="draft-conflict" class="notice warning" hidden></section><div id="draft-status" class="draft-status" role="status" hidden></div><div id="feedback" class="feedback" role="status" aria-live="polite" aria-atomic="true"></div><div id="app" tabindex="-1"><h1>A felület betöltése</h1></div></main>
+  <aside class="rail">
+    <div class="rail-brand"><button type="button" class="work-brand" data-view="home" aria-label="Tordasi Raktár – kezdőlap"><svg class="brand-mark" width="51" height="51" viewBox="0 0 54 54" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M5 19 27 6l22 13v25l-22 6L5 44z"/><path d="m12 23 15-8 15 8M15 26h24M20 29v10m7-10v12m7-12v10"/></svg><span>TORDASI<strong>Raktár</strong></span></button><span class="mode-label">Tesztüzem</span></div>
+    <nav id="nav" class="work-nav" aria-label="Főmenü" hidden><button type="button" data-view="home" aria-current="page"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg><span>Teendők</span></button><button type="button" data-view="stock"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="m3 7 9-5 9 5-9 5-9-5Zm0 0v10l9 5 9-5V7m-9 5v10m-5-18 9 5"/></svg><span>Készlet</span></button><button type="button" data-view="history"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11a9 9 0 1 1 2.3 7M3 4v7h7m2-5v6l4 2"/></svg><span>Előzmények</span></button><button type="button" data-view="help"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22a10 10 0 1 0 0-20 10 10 0 1 0 0 20Zm-3-13a3 3 0 1 1 5 2.2c-1.2.9-2 1.4-2 3.1M12 17h.01"/></svg><span>Segítség</span></button></nav>
+    <div class="session" hidden><div class="session-who"><strong id="actor-name"></strong><span id="actor-place"></span></div><button type="button" id="lock-session" class="session-lock" data-action="lock"><svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H4v14h5m3-7h9m-4-4 4 4-4 4"/></svg>Dolgozóváltás</button></div>
+  </aside>
+  <div class="desk"><main><div id="demo-clock-notice" class="notice warning" hidden></div><div id="connection-warning" class="notice danger" role="status" hidden></div><div id="pending-command" class="notice warning" role="status" hidden></div><section id="draft-conflict" class="notice warning" hidden></section><div id="draft-status" class="draft-status" role="status" hidden></div><div id="feedback" class="feedback" role="status" aria-live="polite" aria-atomic="true"></div><div id="app" tabindex="-1"><h1>A felület betöltése</h1></div></main>
   <noscript>A kattintható felülethez JavaScript szükséges.</noscript>
-  <footer class="page-footer"><div id="connection-status" class="connection-status" hidden></div><p id="storage-note">Próbakészlet · Az éles kassza és raktár adatai külön maradnak.</p></footer>
+  <footer class="page-footer"><div id="connection-status" class="connection-status" hidden></div><p id="storage-note">Próbakészlet · Az éles kassza és raktár adatai külön maradnak.</p></footer></div>
 </body>
 </html>

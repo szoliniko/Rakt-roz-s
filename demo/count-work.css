@@ -1,0 +1,48 @@
+/* Keep a counting tablet focused on the quantities that still need attention. */
+.count-state { margin: -.3rem 0 1rem; }
+.count-entry, .count-approval { margin-top: 1rem; }
+.count-entry-head h2, .count-approval h2 { margin-top: 0; }
+.count-entry-head p { margin-bottom: .7rem; color: var(--muted); }
+.count-progress { margin: .2rem 0 .85rem; font-weight: 650; color: var(--green); font-variant-numeric: tabular-nums; }
+.count-controls { display: flex; align-items: end; flex-wrap: wrap; justify-content: space-between; gap: .8rem 1.4rem; margin-bottom: 1rem; }
+.count-controls .field { flex: 1 1 14rem; max-width: 21rem; margin: 0; }
+.count-controls label { font-size: .9rem; }
+.count-switch { display: inline-flex; flex-wrap: wrap; gap: .25rem; }
+.count-switch button { min-height: 46px; border: 1px solid var(--line); border-radius: 7px; padding: .45rem .8rem; color: var(--green); background: white; font-weight: 650; }
+.count-switch button:hover { background: #edf4ee; }
+.count-switch button[aria-pressed=true] { background: #e3eee3; border-color: #739780; color: #1e4d35; }
+.count-switch [data-group-size] { margin-left: .3rem; font-variant-numeric: tabular-nums; }
+.count-entry .count-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(9rem, 15rem); gap: .2rem 1.4rem; align-items: center; padding: .85rem 0; }
+.count-row-head h3 { margin: 0; font-size: 1.05rem; }
+.count-row-head small, .count-result th small { color: var(--muted); font-weight: 500; font-size: .83rem; }
+.count-row-head p { margin: .2rem 0 0; font-size: .88rem; }
+.count-entry .count-row > .field { width: 100%; max-width: unset; margin: 0; }
+.count-entry .count-row > .field label { font-size: .88rem; }
+.count-entry .count-row > .field input { font-variant-numeric: tabular-nums; }
+.count-entry .count-row > details, .count-entry .count-row > .bottle-help { grid-column: 1 / -1; }
+.count-entry .count-row > details { margin: .25rem 0; }
+.count-submit-actions { margin: 1rem 0 0; }
+.count-empty, .count-submitted { color: var(--muted); }
+.count-outcome { margin: 1rem 0 1.25rem; }
+.count-outcome .count-result { margin: 0 0 .75rem; }
+.count-result caption { padding: .65rem .85rem; margin: 0; text-align: left; color: var(--ink); background: var(--surface); font-weight: 700; }
+.count-result td { font-variant-numeric: tabular-nums; }
+.count-result .count-delta { color: #805117; font-weight: 700; }
+.count-match { background: #e9f2e8; color: #244a32; border: 1px solid #bfd0bd; padding: .8rem 1rem; border-radius: 8px; }
+.count-all { margin-top: .7rem; }
+.count-all > summary { min-height: 44px; padding-block: .45rem; }
+.count-all[open] > summary { margin-bottom: .35rem; }
+@media (max-width: 650px) {
+  .count-controls { align-items: start; }
+  .count-controls > .field { max-width: none; flex-basis: 100%; }
+  .count-entry .count-row { grid-template-columns: 1fr; gap: .45rem; }
+  .count-entry .count-row > .field { max-width: 19rem; }
+  .count-outcome .count-result { overflow: visible; }
+  .count-result table, .count-result tbody, .count-result caption { display: block; width: 100%; min-width: 0; }
+  .count-result thead { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+  .count-result tr { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); padding: .6rem .5rem; border-bottom: 1px solid var(--line); }
+  .count-result tr:last-child { border-bottom: 0; }
+  .count-result th[scope=row] { grid-column: 1 / -1; }
+  .count-result td, .count-result th[scope=row] { background: transparent; text-align: left; border: 0; padding: .15rem .35rem; overflow-wrap: anywhere; white-space: normal; }
+  .count-result td::before { display: block; content: attr(data-label); color: var(--muted); font-weight: normal; font-size: .78rem; }
+}

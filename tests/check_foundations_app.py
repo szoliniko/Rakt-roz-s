@@ -137,6 +137,9 @@ class Tablet:
             search.fill(product_id.removeprefix('source-'))
         self.page.locator(f'[name="product-{index}"]').select_option(product_id)
         self.page.locator(f'[name="quantity-{index}"]').fill(str(quantity))
+        documented = self.page.locator(f'[name="documentQuantity-{index}"]')
+        if documented.count():
+            documented.fill(str(quantity))
         self.page.locator(f'[name="unit-{index}"]').select_option('db')
 
     def issue_form(self, quantity=3, to=BAR):
@@ -183,6 +186,158 @@ def wait_draft(tablet, key, name, value):
     raise AssertionError(('Draft not durably saved', key, name, value, tablet.drafts()))
 
 
+def check_stock_pages(page):
+    page.locator('#nav [data-view="stock"]').click()
+    location, search, category = [page.locator('#stock-' + name) for name in ('location', 'search', 'category')]
+    rows = page.locator('#stock-table tbody tr[data-product-id]')
+    previous = page.locator('[data-stock-page="-1"]')
+    following = page.locator('[data-stock-page="1"]')
+    status = page.locator('#stock-range')
+    location.select_option(WAREHOUSE)
+    search.fill('')
+    category.select_option('')
+    expect(status).to_have_text('Termékek: 1–20 / 596')
+    expect(previous).to_be_hidden()
+    first = rows.evaluate_all('(rows) => rows.map(row => row.dataset.productId)')
+    following.click()
+    expect(status).to_have_text('Termékek: 21–40 / 596')
+    expect(page.locator('#stock-table caption')).to_be_focused()
+    previous.click()
+    assert rows.evaluate_all('(rows) => rows.map(row => row.dataset.productId)') == first
+    seen = set()
+    for offset in range(0, 596, 20):
+        ids = rows.evaluate_all('(rows) => rows.map(row => row.dataset.productId)')
+        assert len(ids) == min(20, 596 - offset) and not seen.intersection(ids)
+        seen.update(ids)
+        if offset < 580:
+            following.click()
+    expect(status).to_have_text('Termékek: 581–596 / 596')
+    expect(following).to_be_hidden()
+    assert len(seen) == 596
+    previous.click()
+    expect(status).to_have_text('Termékek: 561–580 / 596')
+    for query, total in [('hal', 20), ('bu', 21)]:
+        search.fill(query)
+        expect(status).to_have_text(f'Termékek: 1–20 / {total}')
+        expect(rows).to_have_count(20)
+        if total == 20:
+            expect(following).to_be_hidden()
+        else:
+            following.click()
+            expect(status).to_have_text('Termékek: 21–21 / 21')
+            expect(rows).to_have_count(1)
+    search.fill('PeP 52')
+    assert rows.evaluate_all('(rows) => rows.map(row => row.dataset.productId)') == [
+        'source-521', 'source-522', 'source-525', 'source-526']
+    pepsi = page.locator('#stock-table [data-product-id="source-521"] [data-quantity]')
+    expect(pepsi).to_have_attribute('data-quantity', '60')
+    location.select_option(BAR)
+    expect(search).to_have_value('PeP 52')
+    expect(pepsi).to_have_attribute('data-quantity', '0')
+    search.fill('')
+    category.select_option('Mirelit')
+    expect(status).to_have_text('Termékek: 1–20 / 35')
+    following.click()
+    expect(rows).to_have_count(15)
+    assert set(rows.locator('.table-detail').all_text_contents()) == {'Mirelit'}
+    search.fill('nincsilyen-termék')
+    expect(rows).to_have_count(0)
+    expect(status).to_contain_text('Nincs találat')
+    expect(previous).to_be_hidden()
+    expect(following).to_be_hidden()
+    search.fill('')
+    category.select_option('')
+    location.select_option(WAREHOUSE)
+    original_size = page.viewport_size
+    page.set_viewport_size({'width':390, 'height':820})
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')
+    page.set_viewport_size(original_size)
+    page.locator('#nav [data-view="home"]').click()
+
+
+def check_shift_count(manager, receiver, output):
+    manager.route('shifts')
+    manager.page.locator('#shift-open-form [name="location"]').select_option(BAR)
+    manager.page.locator('#shift-open-form [name="assigneeId"]').select_option(RECEIVER)
+    manager.submit('#shift-open-form')
+    receiver.page.reload(wait_until='networkidle')
+    receiver.route('count')
+    receiver.page.locator('#count-start-form [name="paused"]').check()
+    receiver.submit('#count-start-form')
+    count = receiver.snapshot()['state']['counts'][-1]
+    before = receiver.snapshot()['state']['stocks']
+    page = receiver.page
+    remaining = page.locator('[data-count-group="remaining"]')
+    counted = page.locator('[data-count-group="counted"]')
+    water = page.locator('[name="actual-water"]')
+    wine = page.locator('[name="actual-wine"]')
+    water.fill('0')
+    wine.fill('3,25')
+    counted.click()
+    expect(water).to_be_visible()
+    expect(wine).to_have_value('3,25')
+    wine.fill('3,125')
+    wait_draft(receiver, 'count-' + count['id'], 'actual-wine', '3,125')
+    page.reload(wait_until='networkidle')
+    expect(page.locator('#app')).to_contain_text(f'{len(count["expected"]) - 2} hátralévő tétel')
+    resume = page.locator(f'[data-priority-id="{count["id"]}"]')
+    expect(resume).to_have_text('Számolás folytatása')
+    receiver.capture(output, 'saloon-resume-home')
+    resume.click()
+    expect(remaining).to_have_attribute('aria-pressed', 'true')
+    expect(water).to_be_hidden()
+    expect(counted.locator('span')).to_have_text('2')
+    counted.click()
+    expect(water).to_have_value('0')
+    expect(wine).to_have_value('3,125')
+    page.locator('#count-search').fill('Ásvány')
+    page.locator('#count-submit-form button[type="submit"]').click()
+    expect(remaining).to_have_attribute('aria-pressed', 'true')
+    expect(page.locator('#count-search')).to_have_value('')
+    assert page.evaluate("document.activeElement.matches('.count-row:not([hidden]) input[name^=actual-]')")
+    expect(page.locator('#review-panel')).to_have_count(0)
+    receiver.capture(output, 'saloon-count-pending')
+    for product_id, expected in count['expected'].items():
+        if product_id not in ('water', 'wine'):
+            page.locator(f'[name="actual-{product_id}"]').fill(str(expected))
+    page.locator('#count-submit-form button[type="submit"]').click()
+    expect(page.locator('#review-panel')).to_be_visible()
+    expect(page.locator('#count-review-table tbody tr')).to_have_count(2)
+    assert receiver.snapshot()['state']['stocks'] == before
+    page.locator('[data-action="confirm-review"]').click()
+    expect(page.locator('#count-status')).to_have_attribute('data-status', 'pending')
+    assert receiver.snapshot()['state']['stocks'] == before
+    expect(page.locator('#count-approve-form')).to_have_count(0)
+    receiver.capture(output, 'saloon-count-submitted')
+    manager.page.reload(wait_until='networkidle')
+    expect(manager.page.locator('#app')).to_contain_text('2 eltérő tétel')
+    review = manager.page.locator(f'[data-priority-id="{count["id"]}"]')
+    expect(review).to_have_text('Eltérések áttekintése')
+    manager.capture(output, 'saloon-review-home')
+    review.click()
+    differences = manager.page.locator('#count-review-table tbody tr')
+    assert set(differences.evaluate_all('(rows) => rows.map(r=>r.dataset.productId)')) == {'water', 'wine'}
+    all_rows = manager.page.locator('#count-all-table tbody tr')
+    expect(all_rows.first).to_be_hidden()
+    manager.page.locator('details.count-all > summary').click()
+    expect(all_rows).to_have_count(len(count['expected']))
+    expect(all_rows.first).to_be_visible()
+    manager.page.locator('details.count-all > summary').click()
+    manager.capture(output, 'saloon-count-review')
+    form = manager.page.locator('#count-approve-form')
+    form.locator('[name="adjustment"]').select_option('apply')
+    form.locator('[name="reason"]').fill('A két tételt újraszámoltuk és az átadásokat ellenőriztük.')
+    form.locator('[name="reviewed"]').check()
+    form.locator('button[type="submit"]').click()
+    expect(manager.page.locator('#review-panel')).to_be_visible()
+    assert manager.snapshot()['state']['stocks'] == before
+    manager.page.locator('[data-action="confirm-review"]').click()
+    expect(manager.page.locator('#count-status')).to_have_attribute('data-status', 'done')
+    after = manager.snapshot()['state']
+    assert after['stocks'][BAR]['water'] == 0 and after['stocks'][BAR]['wine'] == 3.125
+    assert after['shifts'][-1]['status'] == 'closed' and after['counts'][-1]['adjustment'] == 'apply'
+
+
 def check(output, capture=True):
     output.mkdir(parents=True, exist_ok=True)
     executable = shutil.which('chromium') or shutil.which('google-chrome')
@@ -204,6 +359,8 @@ def check(output, capture=True):
             assert source.get('externalId') is None
             assert len([item for item in catalog if item.get('sourceCode')]) >= 50
             assert initial['connection']['storeHouse'] == 'not_configured'
+            check_stock_pages(manager.page)
+            report['checks'].append('The stock view exposes all 596 distinct products over 30 pages, with correct 20/21-result boundaries, backward navigation, combined partial name/code search and location-specific quantities. Category, no-match and mobile layout checks passed.')
 
             manager.route('issue')
             manager.page.locator('[name="search-0"]').fill('Bazsalikom')
@@ -390,7 +547,12 @@ def check(output, capture=True):
             assert receiver.snapshot()['state']['shifts'][-1]['status'] == 'submitted'
             manager.page.reload(wait_until='networkidle')
             manager.route('home')
-            manager.page.locator(f'[data-count-id="{resumed_id}"]').first.click()
+            expect(manager.page.locator('#app')).to_contain_text('0 eltérő tétel')
+            expect(manager.page.locator(f'[data-priority-id="{resumed_id}"]')).to_have_text('Elszámolás ellenőrzése')
+            expect(manager.page.locator(f'[data-count-id="{resumed_id}"]').first).to_be_hidden()
+            manager.page.locator(f'[data-priority-id="{resumed_id}"]').click()
+            expect(manager.page.locator('.count-match')).to_contain_text('Minden tétel egyezik')
+            expect(manager.page.locator('#count-approve-form [value="apply"]')).to_have_count(0)
             manager.page.locator('#count-approve-form [name="adjustment"]').select_option('none')
             manager.page.locator('#count-approve-form [name="reason"]').fill('A megszámolt mennyiségek egyeznek, nincs készletjavítás.')
             manager.page.locator('#count-approve-form [name="reviewed"]').check()
@@ -400,6 +562,8 @@ def check(output, capture=True):
             report['checks'].append('A cancelled count can be started again, submitted by the assigned receiver and explicitly closed by the manager. Submitted counts do not silently adjust stock; the shift changes from open through counting and submitted to closed.')
 
             manager.capture(output, 'count-closed')
+            check_shift_count(manager, receiver, output)
+            report['checks'].append('A Saloon count keeps zero and fractional quantities in editable personal drafts, restores outstanding work and reveals missing filtered inputs. Submission and the manager review do not change stock. Only the explicit final approval applies the two differences.')
             manager.route('history')
             history = manager.page.locator('#history-list')
             assert cancelled_id in history.locator('[data-move-id]').evaluate_all('(els)=>els.map(el=>el.dataset.moveId)')

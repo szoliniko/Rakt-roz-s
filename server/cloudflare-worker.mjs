@@ -7,12 +7,13 @@ import {authenticated,accessCookie,cookieValue,loginPage,secretEquals} from './c
 import assets from '../.local/cloudflare-assets.mjs';
 
 const TABLES=['metadata','app_state','commands','users','sessions','login_limits','drafts'];
+const PUBLIC_VISUALS=new Set(['pult.webp','barlow-condensed-latin-600-normal.woff2','barlow-condensed-latin-ext-600-normal.woff2','dm-sans-latin-wght-normal.woff2','dm-sans-latin-ext-wght-normal.woff2'].map(file=>'/demo/visual/'+file));
 const security={
   'Cache-Control':'no-store',
   'X-Content-Type-Options':'nosniff',
   'Referrer-Policy':'same-origin',
   'Strict-Transport-Security':'max-age=31536000',
-  'Content-Security-Policy':"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
+  'Content-Security-Policy':"default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
 };
 const json=(data,status=200,headers={})=>new Response(JSON.stringify(data),{status,headers:{...security,'Content-Type':'application/json; charset=utf-8',...headers}});
 const html=(text,status=200,headers={})=>new Response(text,{status,headers:{...security,'Content-Type':'text/html; charset=utf-8',...headers}});
@@ -103,6 +104,7 @@ export default {
         ensure((!origin||origin===env.PUBLIC_ORIGIN)&&(!site||['same-origin','none'].includes(site)),403,'ORIGIN_NOT_ALLOWED','Másik weboldalról érkező módosítás nem engedélyezett.');
       }
       if(path==='/access'&&request.method==='GET')return html(loginPage());
+      if(PUBLIC_VISUALS.has(path)&&['GET','HEAD'].includes(request.method))return env.STATIC.fetch(request);
       if(path==='/access'&&request.method==='POST'){
         ensure(request.headers.get('Origin')===env.PUBLIC_ORIGIN,403,'ORIGIN_NOT_ALLOWED','A saját belépőoldalt használd.');
         ensure(request.headers.get('Content-Type')?.split(';')[0]==='application/x-www-form-urlencoded',415,'FORM_REQUIRED','A belépőoldalt használd.');
@@ -116,6 +118,12 @@ export default {
       }
       if(path.startsWith('/api/'))return await env.WAREHOUSE.getByName('tordasi-warehouse-test-v1').handle(request);
       ensure(request.method==='GET'||request.method==='HEAD',405,'METHOD_NOT_ALLOWED','Ez a kérés nem támogatott.');
+      if(path.startsWith('/demo/ocr/')){
+        const result=await env.STATIC.fetch(request),headers=new Headers(result.headers);
+        for(const [key,value] of Object.entries(security))headers.set(key,value);
+        headers.set('Cache-Control','private, max-age=3600');
+        return new Response(result.body,{status:result.status,headers});
+      }
       const asset=assets[path==='/index.html'?'/':path];ensure(typeof asset==='string',404,'NOT_FOUND','A fájl nem érhető el.');
       const type=path.endsWith('.css')?'text/css; charset=utf-8':path.endsWith('.mjs')?'text/javascript; charset=utf-8':'text/html; charset=utf-8';
       return new Response(request.method==='HEAD'?null:asset,{headers:{...security,'Content-Type':type}});

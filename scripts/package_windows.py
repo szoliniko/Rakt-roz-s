@@ -47,6 +47,14 @@ def build(runtime, output):
             files[f'runtime/win-{arch}/{name}'] = runtime / f'win-{arch}' / name
     for name in ['PROVENANCE.json', 'SHASUMS256.txt']:
         files[f'runtime/{name}'] = runtime / name
+    # Bundle only the published OCR runtime, never the neighbouring local databases.
+    ocr = ROOT / '.local/static/demo/ocr'
+    for name in ['tesseract.min.js', 'worker.min.js', 'tesseract-core-lstm.wasm.js',
+                 'tesseract-core-simd-lstm.wasm.js', 'hun.traineddata.gz', 'core-license.txt',
+                 'tesseract-license.md', 'tesseract.min.js.LICENSE.txt', 'worker.min.js.LICENSE.txt']:
+        if not (ocr / name).is_file():
+            raise ValueError('Prepare offline photo recognition first: pnpm install && pnpm run prepare:assets')
+        files[f'runtime/ocr/{name}'] = ocr / name
     for name in ['README.md', 'AGENTS.md', 'PRODUCT.md', 'package.json', 'Inditas.cmd']:
         files[name] = ROOT / name
     for folder in ['server', 'src', 'data', 'demo', 'docs', 'scripts']:

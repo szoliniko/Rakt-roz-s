@@ -29,7 +29,7 @@ Alapértelmezésben a kiszolgáló csak a saját gépről érhető el. Fizikai t
 ## Egy napi próba menete
 
 1. Lépj be raktárfelelősként. A **Műszakok és átvevők** feladatban nyisd meg a ténylegesen működő pult — például a Saloon — műszakját, kijelölt átvevővel és szükség szerint helyettessel. Az adott pultnál ők igazolhatnak és jelenthetnek selejtet. A raktári/konyhai helyi átvevőhöz nem kell pultműszak. Az **Áttekintés** mutatja a nyitott ügyeket és az indítható feladatokat.
-2. Bevételnél vagy kiadásnál terméknévre/kódra kereshetsz; ellenőrizd a csoportot és az egységet is. Adj meg saját próbatételeket és mennyiségeket. Az **Ellenőrzés rögzítés előtt** összefoglalón ellenőrizd: honnan, hová és pontosan mi kerül. Az **Ellenőriztem, rögzítem** gomb küldi be a műveletet. A mentett piszkozat még nem készletmozgás.
+2. Bevételezésnél vagy kiadásnál keress terméknévre vagy kódra. Ellenőrizd a csoportot és az egységet, majd add meg a próbatételeket. Az összegzésen nézd meg a helyeket és mennyiségeket. A **Bevételezés rögzítése** vagy **Kiadás rögzítése** gomb véglegesíti a készletműveletet.
 3. Kiadás után a **Másik dolgozó belépése / zárolás** gombbal válts belépésre, és lépj be a fogadó hely kijelölt átvevőjével. Külön munkamenet vagy másik böngésző is használható. Csak a ténylegesen ellenőrzött mennyiséget igazold. Kevesebb áru esetén a különbözetet a raktárfelelős rendezi.
 4. A **Készlet** és az **Eddigi műveletek** alatt nézd meg a helyenkénti eredményt és a személyhez/időponthoz kapcsolt előzményt. Egy lezárt átadás később is megnyitható.
 5. Műszak végén a kijelölt felelős indítsa a számolást. A korábban megnyitott pultműszak miatt akkor is látszik a még el nem kezdett zárás, ha senki nem nyitotta meg a számolást. A számolás alatt az adott hely árumozgása szünetel; leadás után a raktárfelelős külön ellenőrzi az eredményt.
@@ -37,6 +37,16 @@ Alapértelmezésben a kiszolgáló csak a saját gépről érhető el. Fizikai t
 A pulti számolás a hely ismert italválasztékából indul, a korábban használt, most nulla készletű tételekkel együtt. Ha a dolgozó további árut talál, hozzáadhatja a számoláshoz; attól, hogy egy sor nem szerepelt a kezdeti listában, még nem szabad kihagyni a fizikai számbavételből. A teljes forráskatalógus összes, ott soha nem tárolt termékét nem kell minden pultnál végigszámolni.
 
 A Fő raktárban, Italraktárban és Konyhán továbbra is szükség szerint indítható teljes vagy részleges leltár. Ezek nem kapnak kötelező pultműszakot.
+
+## Szállítólevél bevételezése
+
+[Szerepek, ellenőrzött próbák és kitölthető helyszíni lap](../docs/muszakzaras-es-atvetel.md)
+
+A raktárfelelős a **Bevételezés** műveletben megadja a beszállítót és a bizonylatszámot. A **Tételek beolvasása szállítólevélről** alatt táblázatból vagy kijelölhető dokumentumszövegből több sort is beilleszthet. A támogatott oszlopok sorrendje a termékkód vagy név, a papíron szereplő mennyiség és az egység. Tabulátorral vagy pontosvesszővel választhatók el, például `521;6;db`. Külön kód- és névoszlop esetén mindkettőnek egyeznie kell. Egyszerű, szóközökkel tagolt tételsor is feldolgozható, például `521 Pepsi 0,25 6 db`. A bizonytalan, azonos nevű vagy ismeretlen egységű sorok kézzel javíthatók. Egy fejléc vagy összesítő sor eltávolítható.
+
+A szerveres felületen a szállítólevélről készült képet is megnyithatod. A böngésző helyben készít magyar nyelvű szövegjavaslatot. Olvasd át, töröld a fejlécet és a nem tételsorokat, javítsd a félreolvasott kódot vagy mennyiséget, majd válaszd a **Sorok előkészítése** gombot.
+
+Soronként válassz célhelyet és írd be a megszámolt mennyiséget, a hiányzó áruhoz nullát. A jelölőnégyzettel ellenőrzöd a terméket, az egységet és a két mennyiséget. Az összegzés megmutatja a hiányt vagy a többletet, majd a **Bevételezés rögzítése** gomb a ténylegesen átvett árut teszi a közös tesztkészletbe. Egy bizonylat több helyre is szólhat. Az **Előzmények** bejegyzésben a **Szállítólevél tételei** alatt visszanézhető mindkét mennyiség. Ugyanazt a beszállító–bizonylatszám párost csak egyszer lehet rögzíteni.
 
 ## Több nyitott átadás és javítás
 
@@ -89,6 +99,8 @@ python3 scripts/build_demo.py
 
 ## Ellenőrzés és éles határ
 
+A védett webcímen a magyar fotófelismerő az alkalmazással együtt elérhető. Helyi forrásból a `pnpm install --frozen-lockfile` parancs telepíti hozzá a csomagokat. A kézi rögzítés és a szöveges import önmagában Node.js 24-gyel működik. Hordozható Windows-csomag építése előtt a `pnpm run prepare:assets` készíti elő a hálózat nélkül használható képolvasót.
+
 A [kilenc alap lefedettsége](../docs/alapok-megvalositasa.md) sorolja fel a helyi eredményeket és a hozzájuk tartozó teszteket. A [korábbi dashboard-bizonyíték](../docs/bemutato-ellenorzes.md) a v5 állapot története; nem bizonyítja automatikusan az új közös kiszolgáló minden folyamatát.
 
-A rendszerben továbbra sincs igazolt StoreHouse-könyvelés, élő r_keeper/QUSH-fogyás, szállítólevél-OCR vagy valós palackreferencia. A helyi teszt nem igazolja a késő kasszaadat és a leltári időpont teljes egyeztetését. A helyszíni adapter, adatok, személyek, jogosultságok és fizikai tabletes próba továbbra is szükséges.
+Az üzemi bevezetéshez helyszíni próbán kell igazolni a StoreHouse-könyvelést, az r_keeper/QUSH fogyási adatait és a késő kasszaadatok egyeztetését. A szokásos beszállítói bizonylatok kiolvasási pontosságát, a valós palackreferenciákat, a dolgozók szerepköreit és a fizikai tabletes használatot a [helyszíni próbalap](../docs/muszakzaras-es-atvetel.md) követi.

@@ -6,6 +6,7 @@
   "compatibility_flags":["nodejs_compat"],
   "workers_dev":true,
   "preview_urls":false,
+  "assets":{"directory":".local/static","binding":"STATIC","run_worker_first":true},
   "durable_objects":{"bindings":[{"name":"WAREHOUSE","class_name":"Warehouse"}]},
   "migrations":[{"tag":"v1","new_sqlite_classes":["Warehouse"]}],
   "vars":{"PUBLIC_ORIGIN":"https://tordasi-raktar.tordasi-szoliniko.workers.dev","ENABLE_RESTART_TEST":"false"},

@@ -5,6 +5,7 @@ Only local, named ESM imports/re-exports are supported. No network module loader
 external dependencies or opaque-preview module permissions are required.
 """
 from pathlib import Path
+from base64 import b64encode
 import re
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -56,6 +57,12 @@ def build():
     script = bundle(demo / 'app.mjs')
     def inline_style(match):
         css = (demo / match[1]).read_text(encoding='utf-8')
+        def inline_asset(found):
+            path = demo / 'visual' / found[1]
+            mime = {'.webp': 'image/webp', '.woff2': 'font/woff2'}[path.suffix]
+            data = b64encode(path.read_bytes()).decode('ascii')
+            return f'url("data:{mime};base64,{data}")'
+        css = re.sub(r'url\("visual/([\w.-]+)"\)', inline_asset, css)
         return '<style>\n'+css.replace('</style',r'<\/style')+'\n</style>'
     html, styles = re.subn(r'<link rel="stylesheet" href="([\w-]+\.css)">', inline_style, html)
     script_tag = '<script type="module" src="app.mjs"></script>'

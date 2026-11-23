@@ -68,6 +68,8 @@ A bemutató időpontjai a helyi böngésző órájából származnak. Ez nem tar
 
 ### 1. Beszállítói áru bevételezése
 
+A [műszakzárási és átvételi lap](muszakzaras-es-atvetel.md) bemutatja az új tesztfelületet, a hiányos szállítmány soronkénti kezelését, a palackkalibráció menetét és a helyszíni elfogadás ellenőrzési pontjait.
+
 A raktárfelelős személyesen odamegy a konyhai átvételi ponthoz, ellenőrzi az árut és lefotózza vagy feltölti a szállítólevelet. A gépi kiolvasás előkészíti a tételeket; a raktárfelelős ellenőrzi és javítja a termékpárosítást, mennyiséget és kiszerelést. Az app segít felismerni a már létező terméket; valóban új terméket a raktárfelelős ellenőrzés után az appból hozhat létre a StoreHouse-ban.
 
 Minden tételnél a tényleges elhelyezés szerinti célraktárt választja. Egy szállítólevél több célraktárt is érinthet. Az ellenőrzött bevételezést önállóan véglegesíti; a gépi kiolvasás nem jelent automatikus készletre vételt.

@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { resolve, extname, sep } from 'node:path';
 import { WarehouseStore, SESSION_MS } from '../src/application/store.mjs';
 import { AppError, ensure } from '../src/application/errors.mjs';
+import {ocrAssets} from '../scripts/prepare-assets.mjs';
 
 const ROOT=fileURLToPath(new URL('../',import.meta.url));
 const MIME={'.html':'text/html; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json; charset=utf-8','.svg':'image/svg+xml'};
@@ -25,13 +26,24 @@ export function createWarehouseServer({database,clock,initialState,mode='test',a
   const server=http.createServer(async(req,res)=>{
     res.setHeader('X-Content-Type-Options','nosniff');
     res.setHeader('Referrer-Policy','same-origin');
-    res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'");
+    res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'");
     let actor;
     try{
       const host=String(req.headers.host??'');
       const url=new URL(req.url,`http://${host}`);
       ensure(allowedHosts.includes(url.hostname),403,'HOST_NOT_ALLOWED','Ez a kiszolgálócím nincs engedélyezve.');
       const path=url.pathname;
+      if(path.startsWith('/demo/ocr/')&&['GET','HEAD'].includes(req.method)){
+        const name=path.slice('/demo/ocr/'.length);
+        ensure(Object.hasOwn(ocrAssets,name),404,'NOT_FOUND','A fájl nem érhető el.');
+        let bytes;
+        for(const file of [resolve(ROOT,'runtime/ocr',name),resolve(ROOT,'node_modules',ocrAssets[name]),resolve(ROOT,'.local/static/demo/ocr',name)]){
+          try{bytes=await readFile(file);break;}catch(error){if(error.code!=='ENOENT')throw error;}
+        }
+        ensure(bytes,503,'OCR_UNAVAILABLE','A helyi képolvasó nincs telepítve. A tételeket kézzel is beírhatod.');
+        res.writeHead(200,{'Content-Type':name.endsWith('.js')?MIME['.js']:'application/octet-stream','Cache-Control':'private, max-age=3600'});
+        return res.end(req.method==='HEAD'?undefined:bytes);
+      }
       if(!['GET','HEAD','OPTIONS'].includes(req.method)){
         const origin=req.headers.origin;
         ensure(!origin||origin===url.origin,403,'ORIGIN_NOT_ALLOWED','Másik weboldalról érkező módosítás nem engedélyezett.');
@@ -66,7 +78,7 @@ export function createWarehouseServer({database,clock,initialState,mode='test',a
       const rootReal=await realpath(ROOT);let fileReal;
       try{fileReal=await realpath(file);}catch{throw new AppError(404,'NOT_FOUND','A fájl nem található.');}
       ensure(['demo','src/domain','data'].some(folder=>fileReal.startsWith(resolve(rootReal,folder)+sep)),404,'NOT_FOUND','A fájl nem érhető el.');
-      const type=MIME[extname(fileReal)];ensure(type,404,'NOT_FOUND','A fájl nem érhető el.');
+      const type=MIME[extname(fileReal)]??({'.webp':'image/webp','.woff2':'font/woff2'})[extname(fileReal)];ensure(type,404,'NOT_FOUND','A fájl nem érhető el.');
       const data=await readFile(fileReal);
       res.writeHead(200,{'Content-Type':type,'Cache-Control':'no-cache'});res.end(req.method==='HEAD'?undefined:data);
     }catch(error){
